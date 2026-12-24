@@ -158,11 +158,11 @@ def test_검수한_사진만_쓰고_출처와_제외_목록을_남긴다(tmp_pat
 
 
 def test_받지_못한_사진은_이유와_함께_제외한다(tmp_path, monkeypatch):
-    def fail(url):
+    def fail(url, contact):
         raise OSError("404")
     monkeypatch.setattr(public, "download", fail)
     work = public.Work(tmp_path, [row(page_url="https://commons.wikimedia.org/wiki/File:A.jpg")])
-    public.fetch(work, pause=0)
+    public.fetch(work, pause=0, contact="https://example.org/me")
     assert next(iter(work.entries.values()))["reason"].startswith("다운로드 실패")
 
 
@@ -179,12 +179,42 @@ def test_요청이_제한되면_정해_준_시간만_쉬고_또_막히면_멈춘
 
     def limited(request, timeout):
         calls.append(request)
-        raise urllib.error.HTTPError(request.full_url, 429, "", {"Retry-After": "600"}, None)
+        raise urllib.error.HTTPError(request.full_url, 429, "", {"Retry-After": "600"}, io.BytesIO(b"slow down"))
     monkeypatch.setattr(public.urllib.request, "urlopen", limited)
     monkeypatch.setattr(public.time, "sleep", slept.append)
     with pytest.raises(public.Busy, match="이어서"):
         public.download("https://example.org/a.jpg")
     assert slept == [600] and len(calls) == 2
+
+
+def test_로봇_정책으로_거절되면_기다리지_않고_바로_알린다(monkeypatch):
+    seen = []
+
+    def refused(request, timeout):
+        seen.append(request.get_header("User-agent"))
+        raise urllib.error.HTTPError(request.full_url, 429, "", {"Retry-After": "600"},
+                                     io.BytesIO(b"does not comply with our robot policy"))
+    monkeypatch.setattr(public.urllib.request, "urlopen", refused)
+    monkeypatch.setattr(public.time, "sleep", lambda s: pytest.fail("기다리면 안 된다"))
+    with pytest.raises(public.Busy, match="연락처"):
+        public.download("https://example.org/a.jpg", contact="https://example.org/me")
+    assert seen == [f"{public.AGENT} (https://example.org/me)"]
+
+
+def test_Commons는_연락처가_있어야_받는다(tmp_path):
+    work = public.Work(tmp_path, [row(page_url="https://commons.wikimedia.org/wiki/File:A.jpg")])
+    for contact in ("", "내 이름", "a b@c.d", "+82"):
+        with pytest.raises(ValueError, match="--contact"):
+            public.fetch(work, pause=0, contact=contact)
+    assert next(iter(work.entries.values()))["status"] == "waiting"
+
+
+def test_큰_Commons_사진은_축소본을_먼저_받는다():
+    base = "https://upload.wikimedia.org/wikipedia/commons"
+    assert public.thumbnail(f"{base}/a/ab/B.jpg", "4000") == [
+        f"{base}/thumb/a/ab/B.jpg/1280px-B.jpg", f"{base}/a/ab/B.jpg"]
+    assert public.thumbnail(f"{base}/a/ab/B.tif", "4000")[0].endswith("/lossy-page1-1280px-B.tif.jpg")
+    assert public.thumbnail(f"{base}/a/ab/B.jpg", "800") == [f"{base}/a/ab/B.jpg"]
 
 
 def test_나눠_담은_사진과_라벨을_다른_곳에서_이어_쓴다(tmp_path):

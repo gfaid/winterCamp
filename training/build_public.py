@@ -38,6 +38,7 @@ KOREAN = {"계산기": 0, "마우스": 1, "키보드": 2}
 DESK_GAP = 10  # IMG 번호가 이만큼 넘게 떨어지면 다른 묶음으로 본다
 MAX_SIDE = 1600  # 학습 크기(960)보다 넉넉하게 줄인다
 AGENT = "shelf-training-image-fetcher/1.0"
+THUMB = 1280  # Wikimedia가 미리 만들어 두는 축소본의 폭
 LVIS_NAMES = {"calculator": 0, "mouse_(computer_equipment)": 1, "computer_keyboard": 2,
               "laptop_computer": 3}
 LAPTOP = 3  # 노트북 자판을 거르는 데만 쓴다
@@ -157,16 +158,32 @@ class Busy(Exception):
     """서버가 요청을 줄이라고 했다. 멈췄다가 나중에 이어서 받는다."""
 
 
-def download(url: str, tries: int = 4) -> bytes:
+def thumbnail(url: str, width: str) -> list[str]:
+    """Wikimedia에서 받을 주소. 큰 사진은 축소본을 먼저 쓰고, 없으면 원본을 쓴다."""
+    head, _, path = url.partition("/commons/")
+    if not path or not width.isdigit() or int(width) <= THUMB:
+        return [url]
+    name = path.rsplit("/", 1)[1]
+    small = f"{THUMB}px-{name}"
+    if name.lower().endswith((".tif", ".tiff")):
+        small = f"lossy-page1-{small}.jpg"
+    return [f"{head}/commons/thumb/{path}/{small}", url]
+
+
+def download(url: str, tries: int = 4, contact: str = "") -> bytes:
     """429를 받으면 서버가 정한 시간만큼 한 번 쉬고, 또 받으면 전체를 멈춘다."""
     waited = False
     for attempt in range(tries):
         try:
-            request = urllib.request.Request(url, headers={"User-Agent": AGENT})
+            request = urllib.request.Request(url, headers={
+                "User-Agent": f"{AGENT} ({contact})" if contact else AGENT})
             with urllib.request.urlopen(request, timeout=120) as response:
                 return response.read()
         except urllib.error.HTTPError as error:
             if error.code == 429:
+                if b"robot policy" in error.read():  # 기다려도 풀리지 않는 거절이다
+                    raise Busy("서버가 로봇 정책(https://w.wiki/4wJS)에 맞지 않는 요청이라며 거절했습니다. "
+                               "기다려도 풀리지 않으니 --contact의 연락처를 확인하세요")
                 wait = error.headers.get("Retry-After", "")
                 wait = int(wait) if wait.isdigit() else 60
                 if waited or wait > 900:
@@ -185,12 +202,20 @@ def download(url: str, tries: int = 4) -> bytes:
     raise AssertionError
 
 
-def fetch(work: Work, pause: float, only: str | None = None) -> None:
+def fetch(work: Work, pause: float, only: str | None = None, contact: str = "") -> None:
+    if contact and not re.fullmatch(r"(https?://[!-'*-~]+|[!-'*-~]+@[!-'*-~]+\.[!-'*-~]+"
+                                    r"|\+\d[\d -]{6,20})", contact):
+        raise ValueError("--contact에는 이메일, http로 시작하는 주소, +로 시작하는 전화번호 중 하나를 넣으세요")
     for key, entry in work.entries.items():
         source, row = entry["source"], entry["row"]
         if source == "desk" or (only and source != only) or work.image(key).exists():
             continue
+        if source == "commons" and not contact:
+            raise ValueError("Wikimedia는 연락처를 밝힌 프로그램만 받아줍니다. "
+                             "--contact에 이메일, 주소, 전화번호 중 하나를 넣으세요")
         urls = [row["image_url"]]
+        if source == "commons":
+            urls = thumbnail(row["image_url"], row["width"])
         if source == "lvis":  # Flickr 원본은 지워질 수 있어 같은 사진의 COCO 배포본을 먼저 쓴다
             number = int(re.search(r"\d+", key)[0])
             urls = [f"https://s3.amazonaws.com/images.cocodataset.org/{part}/{number:012d}.jpg"
@@ -199,7 +224,8 @@ def fetch(work: Work, pause: float, only: str | None = None) -> None:
         for url in urls:
             try:
                 # COCO 라벨은 EXIF 방향을 무시하고 붙었다.
-                store_image(download(url), work.image(key), rotate=source != "lvis")
+                data = download(url, contact=contact if source == "commons" else "")
+                store_image(data, work.image(key), rotate=source != "lvis")
                 problem = None
                 break
             except (OSError, ValueError) as error:
@@ -520,6 +546,8 @@ def main() -> int:
     commands = parser.add_subparsers(dest="command", required=True)
     command = commands.add_parser("fetch", help="사진을 받는다")
     command.add_argument("--pause", type=float, default=2.0, help="Commons 사진 사이의 간격(초)")
+    command.add_argument("--contact", default="",
+                         help="Wikimedia에 알릴 연락처(이메일, 주소, 전화번호). Commons를 받을 때만 보낸다")
     command.add_argument("--only", choices=("lvis", "commons"))
     commands.add_parser("roboflow", help="Study desk items zip을 넣는다").add_argument(
         "--zip", type=Path, required=True)
@@ -540,7 +568,7 @@ def main() -> int:
     try:
         work = Work(args.folder, read_rows(args.csv))
         if args.command == "fetch":
-            fetch(work, args.pause, args.only)
+            fetch(work, args.pause, args.only, args.contact)
         elif args.command == "roboflow":
             add_roboflow(work, args.zip)
         elif args.command == "lvis":

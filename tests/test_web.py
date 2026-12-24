@@ -15,7 +15,7 @@ import pytest
 
 from shared_shelf.config import load_config
 from shared_shelf.shape import Detection
-from shared_shelf.web.analysis import Analyzer, Options, score, summarize
+from shared_shelf.web.analysis import Analyzer, Options, score, summarize, with_counts
 from shared_shelf.web.runs import export
 from shared_shelf.web.server import create_server
 from tests.conftest import ROOT
@@ -132,6 +132,19 @@ def test_보유_수량보다_많이_보이면_초과로_표시한다(web_config)
     assert [i["state"] for i in record["items"]].count("extra") == 2
 
 
+def test_종류별_총_수량을_이번_분석에만_바꾼다(web_config):
+    changed = with_counts(web_config, {"keyboard": 1, "mouse": 7})
+    counts = {k.name: len(k.marker_ids) for k in changed.kinds}
+    assert (counts[KEYBOARD], counts["마우스"], counts["전자계산기"]) == (1, 7, 4)
+    assert len(set(changed.item_ids)) == len(changed.item_ids)  # 번호가 겹치지 않는다
+    assert {len(k.marker_ids) for k in web_config.kinds} == {4}  # 원래 설정은 그대로다
+
+    analyzer = Analyzer(changed, BrightDetector(), options(web_config), judging=True)
+    records = play(analyzer, [(True, web_config.timing.rent_seconds + 1)])
+    assert analyzer.stock()[KEYBOARD] == {"미확인": 0, "보관": 1, "대여": 0}
+    assert len(events(records, initial=True)) == 7 + 4 + 4  # 마우스 7, 전자계산기 4, 책받침 4
+
+
 def test_요약은_수량이_일정한_정도를_센다():
     records = [{"usable": True, "counts": {"키보드": n}, "items": [
         {"name": "키보드", "score": 0.8, "state": "seen"}] * n} for n in (2, 2, 2, 1)]
@@ -215,8 +228,11 @@ def test_영상을_올리면_프레임마다_기록하고_판정한다(site, tmp
         writer.write(np.full((240, 320, 3), 200 if bright else 20, np.uint8))
     writer.release()
 
-    made = call(f"{base}/api/runs?name=clip.avi&rate=4&seconds=5", path.read_bytes())[1]
+    made = call(f"{base}/api/runs?name=clip.avi&rate=4&seconds=5&count_keyboard=2", path.read_bytes())[1]
     state = finished(base, made["id"])
+    assert state["options"]["counts"]["keyboard"] == 2
+    assert [k["count"] for k in state["kinds"] if k["name"] == KEYBOARD] == [2]
+    assert state["stock"][KEYBOARD] == {"미확인": 0, "보관": 0, "대여": 2}
 
     assert state["status"] == "done" and state["frames"] == 56
     assert [(e["type"], e["time"]) for e in state["events"] if not e["initial"]] == [
@@ -252,7 +268,8 @@ def test_테스터의_의견을_결과와_함께_저장한다(site):
 
 
 @pytest.mark.parametrize("query", ["name=a.exe", "name=a.png&confidence=2", "name=a.png&model=../x.onnx",
-                                   "name=a.png&basis=other", "name=a.png&rate=abc"])
+                                   "name=a.png&basis=other", "name=a.png&rate=abc",
+                                   "name=a.png&count_keyboard=0", "name=a.png&count_mouse=101"])
 def test_받을_수_없는_파일과_값은_거절하고_남기지_않는다(site, query):
     base, uploads = site
     status, body = call(f"{base}/api/runs?{query}", picture())

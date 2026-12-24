@@ -6,7 +6,7 @@
 """
 
 from collections import Counter
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 
 import numpy as np
 
@@ -27,6 +27,19 @@ class Options:
     seconds: float  # 대여와 반납의 판정 기준 시간
     basis: str  # BASES 중 하나
     rate: float  # 영상에서 1초에 분석할 프레임 수
+    counts: dict[str, int] = field(default_factory=dict)  # label → 총 수량. 없는 종류는 설정을 따른다
+
+
+def with_counts(config: Config, counts: dict[str, int]) -> Config:
+    """종류별 총 수량을 바꾼 설정. 이번 분석에만 쓰고 config.toml은 그대로 둔다."""
+    kinds = []
+    for kind in config.kinds:
+        count = counts.get(kind.label, len(kind.marker_ids))
+        # 설정을 읽을 때와 같은 방법으로 수량을 세는 번호를 채운다.
+        first = 1000 + 100 * config.shape.labels.index(kind.label)
+        ids = kind.marker_ids[:count]
+        kinds.append(replace(kind, marker_ids=ids + tuple(range(first, first + count - len(ids)))))
+    return replace(config, kinds=tuple(kinds))
 
 
 class Analyzer:

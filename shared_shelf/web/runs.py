@@ -22,7 +22,7 @@ import numpy as np
 
 from ..config import Config
 from ..shape import OnnxDetector
-from .analysis import BASES, Analyzer, Options, score, summarize
+from .analysis import BASES, Analyzer, Options, score, summarize, with_counts
 
 log = logging.getLogger(__name__)
 
@@ -94,7 +94,8 @@ class Runs:
     def defaults(self) -> Options:
         return Options(model=self.config.shape.model.name, confidence=self.config.shape.confidence,
                        seconds=self.config.timing.rent_seconds, basis="auto",
-                       rate=min(self.config.camera.frames_per_second, 5.0))
+                       rate=min(self.config.camera.frames_per_second, 5.0),
+                       counts={k.label: len(k.marker_ids) for k in self.config.kinds})
 
     def options(self, chosen: dict[str, str]) -> Options:
         """화면에서 고른 값을 확인한다. 고르지 않은 값은 설정을 따른다."""
@@ -106,13 +107,17 @@ class Runs:
                 seconds=float(chosen.get("seconds") or base.seconds),
                 basis=chosen.get("basis") or base.basis,
                 rate=float(chosen.get("rate") or base.rate),
+                # 종류별 총 수량은 count_라벨=개수로 받는다.
+                counts={label: int(chosen.get(f"count_{label}") or count)
+                        for label, count in base.counts.items()},
             )
         except ValueError:
             raise UploadError("숫자가 아닌 값이 있습니다.") from None
         if result.model not in self.models():
             raise UploadError(f"models 폴더에 없는 모델입니다: {result.model}")
         if not (0.05 <= result.confidence <= 0.95 and 1 <= result.seconds <= 60
-                and 0.5 <= result.rate <= 15 and result.basis in BASES):
+                and 0.5 <= result.rate <= 15 and result.basis in BASES
+                and all(1 <= count <= 100 for count in result.counts.values())):
             raise UploadError("고른 값이 허용 범위를 벗어났습니다.")
         return result
 
@@ -150,7 +155,7 @@ class Runs:
             "model": {"file": options.model, "sha256": self._hash(model)},
             "labels": list(self.config.shape.labels),
             "kinds": [{"name": k.name, "label": k.label, "count": len(k.marker_ids)}
-                      for k in self.config.kinds],
+                      for k in with_counts(self.config, options.counts).kinds],
             "status": "queued", "frames": 0, "events": [],
         })
         run.records = []
@@ -244,7 +249,8 @@ class Runs:
         shape = replace(self.config.shape, model=self.config.shape.model.parent / options.model,
                         confidence=options.confidence)
         video = run.meta["kind"] == "video"
-        analyzer = Analyzer(self.config, self._make_detector(shape), options, judging=video)
+        analyzer = Analyzer(with_counts(self.config, options.counts), self._make_detector(shape),
+                            options, judging=video)
         with (run.folder / "frames.jsonl").open("w", encoding="utf-8") as output:
             for frame, seconds, image in (self._frames(run, options) if video
                                           else self._still(run)):

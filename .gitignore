@@ -1,0 +1,9 @@
+.venv/
+__pycache__/
+.pytest_cache/
+logs/
+videos/
+runs/
+# 학습용 사진과 실제 기록은 저장소에 올리지 않는다
+dataset/
+data/shelf*.db*

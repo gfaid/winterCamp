@@ -1,0 +1,109 @@
+# 기본 설정. 자동 테스트와 가상 카메라의 기준이므로 고치지 않는다. 실제 설정은 config.toml에서 바꾼다.
+
+[recognition]
+# "shape": 태그 없이 형태로 종류를 알아내 종류별 수량을 센다(기본).
+# "marker": 물품마다 붙인 ArUco 마커로 개체를 구분한다(서브옵션).
+# 어느 쪽이든 선반 모서리 기준 마커 4개는 필요하다.
+method = "shape"
+
+[shape]
+model = "models/shelf.onnx"   # training/train_shape.ipynb로 만든다
+# 모델이 학습한 순서 그대로의 클래스 이름. 새 종류는 맨 뒤에 더한다
+labels = ["calculator", "writing_board", "mouse", "keyboard"]
+input_size = 960      # 모델을 내보낼 때의 imgsz
+confidence = 0.5      # 이보다 낮은 탐지는 버린다
+overlap = 0.5         # 이보다 많이 겹치는 탐지는 하나로 본다(IoU)
+
+[timing]
+# 사용할 기준 시간 묶음. 테스트 단계는 "test", 운영은 "operation".
+profile = "test"
+# 위치 이동과 예외 해제를 확정하기까지 새 칸에 머물러야 하는 시간(초)
+move_confirm_seconds = 1.0
+# 반납 대기 중 마커를 잠깐 놓쳐도 "유지"로 보는 최대 시간(초)
+return_miss_tolerance_seconds = 1.0
+# 판정 가능한 프레임의 간격이 이보다 길면 그 사이를 관측하지 못한 것으로 본다(초)
+max_frame_gap_seconds = 2.0
+
+[timing.profiles.test]
+rent_seconds = 5.0
+return_seconds = 5.0
+
+[timing.profiles.operation]
+rent_seconds = 15.0
+return_seconds = 15.0
+
+[shelf]
+floors = 4          # 아래에서부터 1층
+slots = 4           # 카메라 기준 왼쪽부터 1번
+edge_tolerance = 0.03  # 선반 폭·높이에 대한 가장자리 허용 비율
+
+[markers]
+dictionary = "DICT_4X4_50"
+top_left = 40
+top_right = 41
+bottom_left = 42
+bottom_right = 43
+corner_size_mm = 40
+
+# 물품 종류. 아래의 kinds 묶음을 더하거나 지워 종류 수를 바꾸고, count로 종류별 개수를 바꾼다.
+# 물품을 모두 선반에 둔 상태에서 바꾸고 다시 시작한다.
+#   name   화면과 DB에 쓰는 이름
+#   label  [shape] labels에 있는 이름. 새 종류는 그 사진으로 모델을 다시 학습해야 한다
+#   floor  지정 층
+#   slots  지정 칸(예: [1, 2]). 한 층에 여러 종류를 둘 때만 쓴다. 없으면 그 층 전체
+#   count  보유 수량. 지정 칸 수보다 많아도 된다
+#   marker_ids, marker_size_mm  마커 방식에서만 필요하다. marker_ids는 count와 개수가 같아야 한다
+[[kinds]]
+name = "전자계산기"
+label = "calculator"
+floor = 1
+count = 4
+marker_ids = [0, 1, 2, 3]
+marker_size_mm = 40
+
+[[kinds]]
+name = "책받침"
+label = "writing_board"
+floor = 2
+count = 4
+marker_ids = [4, 5, 6, 7]
+marker_size_mm = 40
+
+[[kinds]]
+name = "마우스"
+label = "mouse"
+floor = 3
+count = 4
+marker_ids = [8, 9, 10, 11]
+marker_size_mm = 30
+
+[[kinds]]
+name = "키보드"
+label = "keyboard"
+floor = 4
+count = 4
+marker_ids = [12, 13, 14, 15]
+marker_size_mm = 40
+
+[camera]
+index = 0
+width = 1920
+height = 1080
+frames_per_second = 10
+reconnect_seconds = 2.0
+
+[storage]
+# 번호의 뜻이 달라서 인식 방식마다 DB를 따로 쓴다.
+shape_database = "data/shelf_shape.db"
+marker_database = "data/shelf.db"
+log = "logs/shelf.log"
+
+[accuracy]
+# 프레임 기준: 기대한 물품이 모두 올바른 층에서 읽힌 프레임 수 / 전체 프레임 수
+target = 0.95
+
+[simulator]
+# 가상 카메라 전용. 실제 기록(data/shelf.db)과 섞이지 않는다. 시작할 때마다 새로 만든다.
+image = "docs/images/shelf_front.png"
+database = "data/simulator.db"
+video = "videos/simulator_demo.mp4"

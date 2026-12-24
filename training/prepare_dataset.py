@@ -11,6 +11,9 @@ source에는 images/와 labels/(YOLO 형식 .txt)가 있고 파일 이름은 "�
 
     python training/prepare_dataset.py --public dataset/public --output dataset/yolo
 
+사진을 늘려 다시 학습할 때는 --keep에 지난번 결과 폴더를 넣는다. 지난번 사진의 자리(학습·검증·시험)를
+그대로 두어야 이전 모델과 새 모델을 같은 시험 사진으로 비교할 수 있다.
+
 이때도 이름이 같은 묶음("묶음_번호.jpg")은 쪼개지 않는다. 시험 점수는 실제 선반의 정확도가 아니다.
 """
 
@@ -87,7 +90,15 @@ def split_sessions(pairs, seed: int = 0) -> dict[str, list]:
     return result
 
 
-def split_public(pairs, classes: int, seed: int = 0) -> dict[str, list]:
+def read_parts(folder: Path) -> dict[str, str]:
+    """지난번 결과 폴더에서 묶음마다 들어간 자리를 읽는다."""
+    found = {path.stem.rsplit("_", 1)[0]: path.parent.name for path in folder.glob("labels/*/*.txt")}
+    if not found:
+        raise ValueError(f"지난번 결과가 없는 폴더입니다: {folder}")
+    return found
+
+
+def split_public(pairs, classes: int, seed: int = 0, keep: dict[str, str] | None = None) -> dict[str, list]:
     """묶음을 지키면서 품목과 출처의 비율이 학습 70%, 검증 20%, 시험 10%에 가깝게 나눈다."""
     groups, features = defaultdict(list), defaultdict(Counter)
     for image, label in pairs:
@@ -103,13 +114,15 @@ def split_public(pairs, classes: int, seed: int = 0) -> dict[str, list]:
     result = {"test": [], "val": [], "train": []}
     names = sorted(groups)
     random.Random(seed).shuffle(names)
-    for name in sorted(names, key=lambda n: -len(groups[n])):  # 큰 묶음부터 자리를 정한다
+    keep = keep or {}
+    # 지난번에 자리가 정해진 묶음을 먼저 넣고, 나머지는 큰 묶음부터 자리를 정한다.
+    for name in sorted(names, key=lambda n: (n not in keep, -len(groups[n]))):
         def cost(part):
             """이 묶음을 part에 넣었을 때 목표 비율에서 벗어나는 정도의 변화."""
             return sum(((filled[part][f] + n) / total[f] - share[part]) ** 2 / share[part]
                        - (filled[part][f] / total[f] - share[part]) ** 2 / share[part]
                        for f, n in features[name].items())
-        part = min(share, key=cost)
+        part = keep.get(name) or min(share, key=cost)
         result[part] += groups[name]
         filled[part].update(features[name])
     empty = [part for part, items in result.items() if not items]
@@ -119,12 +132,15 @@ def split_public(pairs, classes: int, seed: int = 0) -> dict[str, list]:
 
 
 def prepare(source: Path, output: Path, labels: list[str], extra: Path | None = None, seed: int = 0,
-            public: bool = False) -> dict[str, list]:
+            public: bool = False, keep: Path | None = None) -> dict[str, list]:
     """public이면 source는 공개 데이터뿐이고, 검증과 시험에도 그 데이터를 쓴다."""
     if output.exists():
         raise ValueError(f"이미 있는 폴더입니다. 지우거나 다른 이름을 쓰세요: {output}")
     pairs = find_pairs(source, len(labels))
-    parts = split_public(pairs, len(labels), seed) if public else split_sessions(pairs, seed)
+    if public:
+        parts = split_public(pairs, len(labels), seed, read_parts(keep) if keep else None)
+    else:
+        parts = split_sessions(pairs, seed)
     if extra:
         parts["train"] += find_pairs(extra, len(labels))
     for part, pairs in parts.items():
@@ -180,15 +196,18 @@ def main() -> int:
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--config", type=Path, default=Path("config.toml"))
     parser.add_argument("--extra", type=Path, help="학습에만 더할 공개 데이터(같은 폴더 구조)")
+    parser.add_argument("--keep", type=Path, help="사진의 자리를 그대로 둘 지난번 결과 폴더(--public과 함께)")
     parser.add_argument("--seed", type=int, default=0)
     parser.add_argument("--zip", action="store_true", help="Drive에 올릴 압축 파일도 만든다")
     args = parser.parse_args()
     if args.public and args.extra:
         parser.error("--extra는 --source와 함께 씁니다")
+    if args.keep and not args.public:
+        parser.error("--keep은 --public과 함께 씁니다")
     try:
         labels = read_labels(args.config)
         parts = prepare(args.source or args.public, args.output, labels, args.extra, args.seed,
-                        public=bool(args.public))
+                        public=bool(args.public), keep=args.keep)
         zips = zip_parts(args.output) if args.zip else []
     except (OSError, ValueError) as error:
         print(error, file=sys.stderr)

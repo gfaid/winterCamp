@@ -495,6 +495,22 @@ def write_review(work: Work, size: int = 60) -> list[Path]:
     return pages
 
 
+def drop_repeated(boxes: list, limit: float = 0.9) -> list:
+    """같은 물품에 두 겹으로 그려진 박스는 하나만 남긴다."""
+    kept = []
+    for box in boxes:
+        for other in kept:
+            width = min(box[3], other[3]) - max(box[1], other[1])
+            height = min(box[4], other[4]) - max(box[2], other[2])
+            shared = max(width, 0) * max(height, 0)
+            area = sum((b[3] - b[1]) * (b[4] - b[2]) for b in (box, other)) - shared
+            if box[0] == other[0] and shared > limit * area:
+                break
+        else:
+            kept.append(box)
+    return kept
+
+
 def apply_review(work: Work, path: Path) -> Counter:
     """검수 결과: {사진 이름: {"boxes": [...], "exclude": "이유 또는 빈 글"}}"""
     counts = Counter()
@@ -508,7 +524,7 @@ def apply_review(work: Work, path: Path) -> Counter:
         for box in result["boxes"]:
             if box[0] not in range(len(CLASSES)) or len(box) != 5 or box[1] >= box[3] or box[2] >= box[4]:
                 raise ValueError(f"{key}의 박스가 맞지 않습니다: {box}")
-        work.entries[key].update(status="reviewed", reason="", boxes=_round(result["boxes"]))
+        work.entries[key].update(status="reviewed", reason="", boxes=_round(drop_repeated(result["boxes"])))
         counts["확인"] += 1
     return counts
 

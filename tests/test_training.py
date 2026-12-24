@@ -293,3 +293,21 @@ def test_Drive에_올릴_조각을_합치면_모든_사진과_라벨이_있다(t
     assert {p.relative_to(tmp_path / "out") for p in (tmp_path / "out").rglob("*") if p.is_file()} == names
     with Image.open(tmp_path / "out" / "images" / "train" / "train.jpg") as image:
         assert image.size == (960, 960)
+
+
+def test_사진을_늘려도_지난번_사진의_자리는_바뀌지_않는다(tmp_path):
+    make(tmp_path / "old", [f"desk-{i}" for i in range(20)], count=2)
+    before = prepare(tmp_path / "old", tmp_path / "first", ["calculator"], public=True)
+    make(tmp_path / "new", [f"desk-{i}" for i in range(20)] + [f"oi-{i}" for i in range(40)], count=2)
+    after = prepare(tmp_path / "new", tmp_path / "second", ["calculator"], public=True, keep=tmp_path / "first")
+    for part, items in before.items():
+        assert {image.name for image, _ in items} <= {image.name for image, _ in after[part]}
+        assert any(image.name.startswith("oi-") for image, _ in after[part])
+    with pytest.raises(ValueError, match="지난번 결과가 없는"):
+        prepare(tmp_path / "new", tmp_path / "third", ["calculator"], public=True, keep=tmp_path / "없음")
+
+
+def test_두_겹으로_그려진_박스는_하나만_남긴다():
+    box, near = [0, 0.1, 0.1, 0.5, 0.5], [0, 0.1, 0.1, 0.501, 0.5]
+    other, apart = [1, 0.1, 0.1, 0.5, 0.5], [0, 0.3, 0.1, 0.7, 0.5]
+    assert public.drop_repeated([box, near, other, apart]) == [box, other, apart]

@@ -1,0 +1,490 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>공유 선반 인식 테스트</title>
+<style>
+:root {
+  --page: #f4f5f7; --surface: #ffffff; --line: #e1e3e8; --text: #191919; --muted: #666666;
+  --accent: #1f5fbf; --accent-soft: #e8f0fc; --bad: #b3261e; --bad-soft: #fdecea; --ok: #1b6e2c;
+  --s1: #257de0; --s2: #f47230; --s3: #00b894; --s4: #f2a600;
+  --s5: #ee7fac; --s6: #008a17; --s7: #6a4ce2; --s8: #ec4647;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--page); color: var(--text);
+  font: 14px/1.5 "Pretendard", "Malgun Gothic", "Apple SD Gothic Neo", system-ui, sans-serif; }
+header.top { display: flex; align-items: baseline; gap: 12px; padding: 14px 20px;
+  background: var(--surface); border-bottom: 1px solid var(--line); }
+header.top h1 { font-size: 17px; margin: 0; }
+header.top span { color: var(--muted); font-size: 13px; }
+main { display: grid; grid-template-columns: 300px minmax(0, 1fr) 300px; gap: 16px; padding: 16px 20px;
+  align-items: start; }
+@media (max-width: 1180px) { main { grid-template-columns: 280px minmax(0, 1fr); }
+  #side { grid-column: 1 / -1; } }
+@media (max-width: 760px) { main { grid-template-columns: minmax(0, 1fr); padding: 12px; } }
+section.card { background: var(--surface); border: 1px solid var(--line); border-radius: 10px;
+  padding: 14px; margin-bottom: 16px; }
+h2 { font-size: 14px; margin: 0 0 10px; }
+p.note { color: var(--muted); font-size: 12.5px; margin: 8px 0 0; }
+button { font: inherit; padding: 7px 12px; border-radius: 7px; border: 1px solid var(--line);
+  background: var(--surface); color: var(--text); cursor: pointer; }
+button:hover { border-color: #b9bdc6; }
+button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+button[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); }
+button:disabled { opacity: .5; cursor: default; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+label.field { display: grid; grid-template-columns: 1fr 110px; align-items: center; gap: 8px;
+  margin-top: 8px; font-size: 13px; }
+label.field input, label.field select { font: inherit; padding: 5px 6px; border: 1px solid var(--line);
+  border-radius: 6px; width: 100%; background: #fff; }
+#drop { border: 2px dashed #b9bdc6; border-radius: 10px; padding: 22px 12px; text-align: center;
+  cursor: pointer; background: #fafbfc; }
+#drop.over { border-color: var(--accent); background: var(--accent-soft); }
+#drop strong { display: block; font-size: 15px; }
+#drop span { color: var(--muted); font-size: 12.5px; }
+progress { width: 100%; height: 8px; accent-color: var(--accent); }
+.message { margin-top: 10px; padding: 8px 10px; border-radius: 7px; font-size: 13px; }
+.message.bad { background: var(--bad-soft); color: var(--bad); }
+.message.info { background: var(--accent-soft); color: #173f7a; }
+#history { list-style: none; margin: 0; padding: 0; max-height: 340px; overflow: auto; }
+#history li button { width: 100%; text-align: left; border: 0; border-radius: 7px; padding: 7px 8px; }
+#history li button:hover, #history li button[aria-current="true"] { background: var(--accent-soft); }
+#history .name { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#history .meta { color: var(--muted); font-size: 12px; }
+#stage { position: relative; background: #111; border-radius: 8px; overflow: hidden; min-height: 220px;
+  display: grid; place-items: center; }
+#stage canvas { display: block; width: 100%; height: auto; }
+#stage .empty { color: #c9ccd3; padding: 60px 16px; text-align: center; }
+#bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin-bottom: 10px; }
+#bar .title { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 46ch; }
+.pill { display: inline-block; padding: 1px 8px; border-radius: 999px; font-size: 12px;
+  background: #eceef2; color: var(--muted); }
+.pill.run { background: var(--accent-soft); color: var(--accent); }
+.pill.done { background: #e6f4e9; color: var(--ok); }
+.pill.bad { background: var(--bad-soft); color: var(--bad); }
+#scrub { display: flex; align-items: center; gap: 10px; margin-top: 10px; }
+#scrub input { flex: 1; accent-color: var(--accent); }
+#scrub output { font-variant-numeric: tabular-nums; color: var(--muted); min-width: 120px; text-align: right; }
+.banner { position: absolute; left: 10px; top: 10px; right: 10px; padding: 6px 10px; border-radius: 6px;
+  background: rgba(179, 38, 30, .92); color: #fff; font-size: 13px; }
+table { border-collapse: collapse; width: 100%; font-size: 13px; }
+th, td { white-space: nowrap; text-align: left; padding: 5px 6px; border-bottom: 1px solid var(--line); }
+td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
+th { color: var(--muted); font-weight: 500; }
+.swatch { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 6px; }
+.kind { padding: 9px 0; border-bottom: 1px solid var(--line); }
+.kind:last-child { border-bottom: 0; }
+.kind .head { display: flex; justify-content: space-between; align-items: baseline; }
+.kind .seen { font-size: 20px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.kind .stock { color: var(--muted); font-size: 12.5px; }
+.wait { margin-top: 6px; font-size: 12.5px; }
+.wait .track { height: 6px; border-radius: 3px; background: #eceef2; overflow: hidden; margin-top: 3px; }
+.wait .track i { display: block; height: 100%; background: var(--accent); }
+#events { list-style: none; margin: 0; padding: 0; max-height: 300px; overflow: auto; }
+#events li button { width: 100%; text-align: left; border: 0; padding: 6px 4px; border-radius: 6px;
+  display: grid; grid-template-columns: 58px 1fr; gap: 6px; }
+#events li button:hover { background: var(--accent-soft); }
+#events time { color: var(--muted); font-variant-numeric: tabular-nums; }
+#chart { position: relative; }
+#chart svg { display: block; width: 100%; }
+#tip { position: absolute; pointer-events: none; background: var(--text); color: #fff; padding: 6px 9px;
+  border-radius: 6px; font-size: 12px; white-space: nowrap; display: none; z-index: 2; }
+.legend { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 12.5px; color: var(--muted); margin-bottom: 4px; }
+.verdicts { display: flex; gap: 6px; flex-wrap: wrap; }
+textarea { width: 100%; font: inherit; border: 1px solid var(--line); border-radius: 6px; padding: 6px; resize: vertical; }
+.expected { display: flex; flex-wrap: wrap; gap: 8px 14px; margin: 8px 0; }
+.expected label { font-size: 13px; } .expected input { width: 60px; font: inherit; padding: 3px 5px; margin-left: 4px; }
+[hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<header class="top"><h1>공유 선반 인식 테스트</h1><span id="modelNote"></span></header>
+<main>
+  <div id="left">
+    <section class="card">
+      <h2>사진·영상 올리기</h2>
+      <div id="drop" tabindex="0" role="button" aria-label="파일 고르기">
+        <strong>파일을 끌어다 놓거나 눌러서 고르기</strong><span id="formats"></span>
+      </div>
+      <input id="file" type="file" hidden>
+      <div id="sending" hidden><p class="note" id="sendingText"></p><progress id="sendingBar" max="1" value="0"></progress></div>
+      <div id="uploadError" class="message bad" hidden></div>
+      <label class="field">모델<select id="model"></select></label>
+      <label class="field">탐지 기준 점수<input id="confidence" type="number" min="0.05" max="0.95" step="0.05"></label>
+      <label class="field">대여·반납 판정 시간(초)<input id="seconds" type="number" min="1" max="60" step="1"></label>
+      <label class="field">1초에 분석할 프레임<input id="rate" type="number" min="0.5" max="15" step="0.5"></label>
+      <label class="field">물품을 찾는 범위<select id="basis">
+        <option value="auto">자동</option><option value="shelf">선반(모서리 마커)</option><option value="frame">화면 전체</option>
+      </select></label>
+      <p class="note">올린 파일과 결과는 이 서버의 <code>dataset/uploads</code>에 저장되어 모델을 고치는 데 쓰일 수 있습니다. 얼굴이나 이름이 보이는 파일은 올리지 마세요.</p>
+    </section>
+    <section class="card"><h2>올린 기록</h2><ul id="history"></ul><p class="note" id="historyEmpty">아직 올린 파일이 없습니다.</p></section>
+  </div>
+
+  <div id="center">
+    <section class="card">
+      <div id="bar"><span class="title" id="title">파일을 올리면 인식 과정이 여기에 보입니다</span>
+        <span class="pill" id="status" hidden></span><span id="progressText" style="color:var(--muted)"></span>
+        <button id="stop" hidden>분석 멈추기</button><button id="follow" hidden>실시간으로 돌아가기</button></div>
+      <div id="stage"><div class="empty" id="empty">왼쪽에서 사진이나 영상을 올리세요.<br>영상은 프레임마다 물품에 상자를 그리고, 대여와 반납을 판정하는 과정을 보여 줍니다.</div>
+        <canvas id="view" hidden></canvas><div class="banner" id="banner" hidden></div></div>
+      <div id="scrub" hidden><input id="slider" type="range" min="0" max="0" value="0" aria-label="프레임 고르기"><output id="clock"></output></div>
+      <div id="runNote" class="message info" hidden></div>
+      <div id="runError" class="message bad" hidden></div>
+    </section>
+    <section class="card" id="chartCard" hidden>
+      <h2>시간에 따른 인식 수량</h2>
+      <div class="legend" id="legend"></div>
+      <div id="chart"><div id="tip"></div></div>
+      <p class="note">선이 흔들리면 그 구간에서 물품을 놓쳤거나 잘못 잡은 것입니다. 그래프를 누르면 그 프레임으로 갑니다.</p>
+    </section>
+    <section class="card" id="summaryCard" hidden>
+      <h2>인식 요약</h2><div id="summary"></div>
+      <p class="note">프레임마다 센 수량이 얼마나 일정했는지입니다. 정답과 비교한 정확도가 아니며, 실제 선반의 정확도(목표 95%)도 아닙니다.</p>
+    </section>
+    <section class="card" id="feedbackCard" hidden>
+      <h2>결과가 맞았나요?</h2>
+      <div class="verdicts" id="verdicts"></div>
+      <div class="expected" id="expected"></div>
+      <textarea id="memo" rows="2" maxlength="1000" placeholder="틀린 부분이나 촬영 조건을 적어 주세요(선택)"></textarea>
+      <div style="margin-top:8px; display:flex; gap:10px; align-items:center">
+        <button class="primary" id="saveFeedback">의견 저장</button><span id="feedbackState" style="color:var(--muted)"></span></div>
+    </section>
+  </div>
+
+  <div id="side">
+    <section class="card"><h2 id="kindsTitle">지금 보이는 물품</h2><div id="kinds"><p class="note">분석을 시작하면 종류별 수량이 나옵니다.</p></div></section>
+    <section class="card" id="eventsCard" hidden><h2>판정 기록</h2><ul id="events"></ul><p class="note" id="eventsEmpty">아직 확정된 판정이 없습니다.</p><p class="note" id="eventsInitial" hidden></p>
+      <p class="note">시각은 물품이 사라지거나 다시 보인 영상 속 시간입니다.</p></section>
+  </div>
+</main>
+
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+const SERIES = ["--s1", "--s2", "--s3", "--s4", "--s5", "--s6", "--s7", "--s8"];
+const css = name => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+const STATUS = { queued: ["대기 중", ""], running: ["분석 중", "run"], done: ["완료", "done"], failed: ["실패", "bad"] };
+let info = null, current = null;  // current: 지금 보고 있는 올린 파일
+
+function el(tag, props = {}, ...children) {
+  const node = document.createElement(tag);
+  for (const [key, value] of Object.entries(props)) {
+    if (key === "style") node.style.cssText = value; else if (key in node) node[key] = value; else node.setAttribute(key, value);
+  }
+  node.append(...children);
+  return node;
+}
+function svg(tag, attrs = {}, text) {
+  const node = document.createElementNS("http://www.w3.org/2000/svg", tag);
+  for (const [key, value] of Object.entries(attrs)) node.setAttribute(key, value);
+  if (text !== undefined) node.textContent = text;
+  return node;
+}
+async function api(path, options) {
+  const response = await fetch(path, options);
+  const body = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(body.error || `요청 실패(${response.status})`);
+  return body;
+}
+const clock = seconds => { const m = Math.floor(seconds / 60); return `${m}:${(seconds - m * 60).toFixed(1).padStart(4, "0")}`; };
+const color = name => { const i = info.kinds.findIndex(k => k.name === name || k.label === name);
+  return i < 0 ? "#9aa0aa" : css(SERIES[i % SERIES.length]); };
+function show(node, text) { node.hidden = !text; if (text) node.textContent = text; }
+
+// ---------- 시작 ----------
+async function start() {
+  info = await api("/api/info");
+  $("formats").textContent = `${info.formats.join(" ")} · 최대 ${info.limit_mb}MB`;
+  $("file").accept = info.formats.join(",");
+  for (const name of info.models) $("model").append(el("option", { value: name, textContent: name }));
+  for (const key of ["model", "confidence", "seconds", "rate", "basis"]) $(key).value = info.defaults[key];
+  $("modelNote").textContent = `물품 ${info.kinds.map(k => k.name).join(", ")} · 선반 ${info.shelf.floors}층 ${info.shelf.slots}칸`;
+  for (const verdict of info.verdicts) $("verdicts").append(el("button", { type: "button", textContent: verdict,
+    onclick: event => { for (const b of $("verdicts").children) b.setAttribute("aria-pressed", b === event.target); } }));
+  await loadHistory();
+  const wanted = location.hash.slice(1);
+  if (wanted) open(wanted);
+}
+async function loadHistory() {
+  const runs = await api("/api/runs");
+  $("historyEmpty").hidden = runs.length > 0;
+  $("history").replaceChildren(...runs.map(run => {
+    const state = STATUS[run.status] || [run.status, ""];
+    const detail = [run.kind === "video" ? "영상" : "사진", run.uploaded.replace("T", " ").slice(5, 16), state[0]];
+    if (run.kind === "video" && run.status === "done") detail.push(`판정 ${run.events}건`);
+    if (run.feedback) detail.push(run.feedback.verdict);
+    return el("li", {}, el("button", { type: "button", onclick: () => open(run.id) },
+      el("span", { className: "name", textContent: run.name }), el("span", { className: "meta", textContent: detail.join(" · ") })));
+  }));
+  markHistory();
+}
+function markHistory() {
+  // 목록의 순서가 올린 기록과 같으므로 주소의 번호로 지금 보는 줄을 표시한다.
+  api("/api/runs").then(runs => [...$("history").children].forEach((li, i) =>
+    li.firstChild.setAttribute("aria-current", !!current && runs[i] && runs[i].id === current.id))).catch(() => {});
+}
+
+// ---------- 올리기 ----------
+$("drop").onclick = () => $("file").click();
+$("drop").onkeydown = event => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); $("file").click(); } };
+$("file").onchange = () => { if ($("file").files[0]) upload($("file").files[0]); $("file").value = ""; };
+for (const type of ["dragenter", "dragover"]) $("drop").addEventListener(type, e => { e.preventDefault(); $("drop").classList.add("over"); });
+for (const type of ["dragleave", "drop"]) $("drop").addEventListener(type, e => { e.preventDefault(); $("drop").classList.remove("over"); });
+$("drop").addEventListener("drop", e => { if (e.dataTransfer.files[0]) upload(e.dataTransfer.files[0]); });
+
+function upload(file) {
+  show($("uploadError"), "");
+  if (file.size > info.limit_mb * 1e6) return show($("uploadError"), `파일이 ${info.limit_mb}MB보다 큽니다.`);
+  const query = new URLSearchParams({ name: file.name });
+  for (const key of ["model", "confidence", "seconds", "rate", "basis"]) query.set(key, $(key).value);
+  const request = new XMLHttpRequest();  // 올리는 진행률을 보이려고 fetch 대신 쓴다
+  request.open("POST", "/api/runs?" + query);
+  request.responseType = "json";
+  $("sending").hidden = false;
+  request.upload.onprogress = e => { $("sendingBar").value = e.loaded / e.total;
+    $("sendingText").textContent = `${file.name} 올리는 중 ${Math.round(100 * e.loaded / e.total)}%`; };
+  request.onloadend = () => {
+    $("sending").hidden = true;
+    if (request.status === 201) { loadHistory(); open(request.response.id); }
+    else show($("uploadError"), (request.response && request.response.error) || "올리지 못했습니다. 서버가 켜져 있는지 확인하세요.");
+  };
+  request.send(file);
+}
+
+// ---------- 보기 ----------
+function open(id) {
+  if (current) current.closed = true;
+  current = { id, series: [], following: true, shown: -1, record: null, meta: null, token: 0, closed: false };
+  history.replaceState(null, "", "#" + id);
+  for (const key of ["chartCard", "summaryCard", "feedbackCard", "eventsCard", "scrub", "stop", "follow", "banner"]) $(key).hidden = true;
+  show($("runError"), ""); show($("runNote"), "");
+  poll(current);
+  markHistory();
+}
+async function poll(run) {
+  if (run.closed) return;
+  let state;
+  try { state = await api(`/api/runs/${run.id}?since=${run.series.length}`); }
+  catch (error) { show($("runError"), error.message); return; }
+  if (run.closed) return;
+  run.meta = state;
+  run.series.push(...state.series);
+  const active = state.status === "queued" || state.status === "running";
+  renderHeader(run, active);
+  if (state.latest && run.following && state.latest.n !== run.shown) display(run, state.latest);
+  renderChart(run); renderEvents(run);
+  if (active) return setTimeout(() => poll(run), 200);
+  finish(run);
+}
+function renderHeader(run, active) {
+  const meta = run.meta, state = STATUS[meta.status] || [meta.status, ""];
+  $("title").textContent = meta.name;
+  $("status").hidden = false; $("status").textContent = state[0]; $("status").className = "pill " + state[1];
+  const video = meta.kind === "video";
+  const parts = [];
+  if (video && meta.frames) parts.push(meta.expected_frames && active ? `${meta.frames} / 약 ${meta.expected_frames}프레임` : `${meta.frames}프레임`);
+  if (meta.status === "queued") parts.push("앞의 파일을 분석하고 있습니다");
+  if (!active && meta.took) parts.push(`${meta.took}초 걸림`);
+  $("progressText").textContent = parts.join(" · ");
+  $("stop").hidden = !(active && video);
+  $("follow").hidden = !(active && !run.following);
+  $("scrub").hidden = !video || run.series.length < 2;
+  $("slider").max = Math.max(run.series.length - 1, 0);
+  $("eventsCard").hidden = !video; $("chartCard").hidden = !video || !run.series.length;
+  $("kindsTitle").textContent = video ? "지금 프레임의 물품과 재고" : "사진에서 찾은 물품";
+  show($("runError"), meta.status === "failed" ? `분석하지 못했습니다: ${meta.error}` : "");
+  const notes = [];
+  if (meta.basis === "frame" && video) notes.push("선반 모서리 마커가 없어 화면 전체에서 찾고, 위치 없이 수량만으로 대여와 반납을 판정했습니다.");
+  if (meta.basis === "shelf") notes.push("모서리 마커를 기준으로 선반 안의 물품만 층과 칸으로 판정했습니다.");
+  if (meta.stopped) notes.push(meta.stopped);
+  show($("runNote"), notes.join(" "));
+}
+$("stop").onclick = () => current && api(`/api/runs/${current.id}/cancel`, { method: "POST", body: "{}" }).catch(() => {});
+$("follow").onclick = () => { if (current) { current.following = true; $("follow").hidden = true; } };
+$("slider").oninput = () => seek(Number($("slider").value));
+async function seek(number) {
+  const run = current;
+  if (!run || number < 0 || number >= run.series.length) return;
+  run.following = false;
+  const active = run.meta.status === "queued" || run.meta.status === "running";
+  $("follow").hidden = !active;
+  try { display(run, await api(`/api/runs/${run.id}/frames/${number}`)); } catch (error) { /* 다음 조작에서 다시 시도한다 */ }
+}
+function display(run, record) {
+  const token = ++run.token;
+  const image = new Image();
+  image.onload = () => {
+    if (run.closed || token !== run.token) return;  // 더 새로운 프레임을 이미 요청했다
+    run.shown = record.n; run.record = record;
+    draw(image, record);
+    $("slider").value = record.n;
+    $("clock").textContent = run.meta.kind === "video" ? `${clock(record.time)} · ${record.n + 1}번째` : "";
+    renderKinds(run, record); renderChart(run);
+  };
+  image.src = `/api/runs/${run.id}/image/${record.n}`;
+}
+function draw(image, record) {
+  const canvas = $("view"), g = canvas.getContext("2d");
+  $("empty").hidden = true; canvas.hidden = false;
+  canvas.width = image.naturalWidth; canvas.height = image.naturalHeight;
+  g.drawImage(image, 0, 0);
+  const w = canvas.width, h = canvas.height, unit = Math.max(w, h) / 900;
+  if (record.region) {
+    const [x0, y0, x1, y1] = record.region;
+    g.setLineDash([8 * unit, 6 * unit]); g.lineWidth = 1.5 * unit; g.strokeStyle = "rgba(255,255,255,.85)";
+    g.strokeRect(x0 * w, y0 * h, (x1 - x0) * w, (y1 - y0) * h); g.setLineDash([]);
+  }
+  g.font = `600 ${Math.round(13 * unit)}px "Malgun Gothic", "Apple SD Gothic Neo", sans-serif`; g.textBaseline = "middle";
+  for (const item of record.items) {
+    const [x0, y0, x1, y1] = item.box.map((v, i) => v * (i % 2 ? h : w));
+    const faded = item.state !== "seen";
+    g.lineWidth = (faded ? 2 : 3) * unit; g.strokeStyle = color(item.name);
+    g.setLineDash(faded ? [6 * unit, 5 * unit] : []);
+    g.strokeRect(x0, y0, x1 - x0, y1 - y0); g.setLineDash([]);
+    let text = `${item.name} ${Math.round(item.score * 100)}%`;
+    if (item.position) text += ` · ${item.position[0]}층 ${item.position[1]}칸`;
+    if (item.state === "outside") text += " · 판정 제외"; if (item.state === "extra") text += " · 보유 수량 초과";
+    const pad = 5 * unit, tall = 20 * unit, wide = g.measureText(text).width + 2 * pad + 6 * unit;
+    const tx = Math.min(Math.max(x0, 0), w - wide), ty = y0 - tall >= 0 ? y0 - tall : y0;
+    g.fillStyle = "rgba(20,20,20,.86)"; g.fillRect(tx, ty, wide, tall);
+    g.fillStyle = color(item.name); g.fillRect(tx, ty, 6 * unit, tall);
+    g.fillStyle = "#fff"; g.fillText(text, tx + 6 * unit + pad, ty + tall / 2);
+  }
+  show($("banner"), record.usable ? "" : `선반 모서리 마커 ${record.missing_corners.length}개가 보이지 않아 이 프레임은 판정에 쓰지 않습니다.`);
+}
+
+// ---------- 판정 상태 ----------
+function renderKinds(run, record) {
+  const names = info.kinds.map(k => k.name);
+  $("kinds").replaceChildren(...names.map(name => {
+    const box = el("div", { className: "kind" });
+    const stock = record.stock && record.stock[name];
+    box.append(el("div", { className: "head" },
+      el("span", {}, el("span", { className: "swatch", style: `background:${color(name)}` }), name),
+      el("span", { className: "seen", textContent: `${record.counts[name] || 0}개` })));
+    if (stock) box.append(el("div", { className: "stock", textContent: `보관 ${stock["보관"]} · 대여 ${stock["대여"]} · 미확인 ${stock["미확인"]}` }));
+    for (const wait of (record.pending || []).filter(p => p.name === name)) {
+      const share = Math.min(wait.elapsed / wait.needed, 1);
+      box.append(el("div", { className: "wait" }, `${wait.type} 판정 중 ${wait.elapsed.toFixed(1)} / ${wait.needed}초`,
+        el("div", { className: "track" }, el("i", { style: `width:${(100 * share).toFixed(0)}%` }))));
+    }
+    return box;
+  }));
+  const others = record.items.filter(i => !names.includes(i.name));
+  if (others.length) $("kinds").append(el("p", { className: "note", textContent: `관리하지 않는 종류 ${others.length}개도 보였습니다.` }));
+}
+function renderEvents(run) {
+  const all = run.meta.events || [], events = all.filter(e => !e.initial);
+  $("eventsEmpty").hidden = events.length > 0;
+  show($("eventsInitial"), all.length > events.length ? `처음부터 보이지 않은 ${all.length - events.length}개는 설정의 보유 수량에 따라 대여 중으로 보았습니다.` : "");
+  if ($("events").childElementCount === events.length) return;
+  $("events").replaceChildren(...events.map(event => {
+    let text = `${event.name} ${event.type}`;
+    if (event.position) text += ` (${event.position[0]}층 ${event.position[1]}칸)`;
+    if (event.estimated) text += " · 시각 추정";
+    return el("li", {}, el("button", { type: "button", title: "판정이 확정된 프레임으로 가기",
+      onclick: () => seek(nearest(run, event.decided)) }, el("time", { textContent: clock(event.time) }), el("span", { textContent: text })));
+  }));
+}
+const nearest = (run, time) => { const i = run.series.findIndex(p => p.time >= time - 1e-6); return i < 0 ? run.series.length - 1 : i; };
+
+// ---------- 그래프: 종류마다 한 줄씩, 가로축(영상 속 시간)을 함께 쓴다 ----------
+function renderChart(run) {
+  const host = $("chart"), points = run.series;
+  if ($("chartCard").hidden || points.length < 1) return;
+  const names = info.kinds.map(k => k.name), width = Math.max(host.clientWidth, 320);
+  const left = 96, right = 14, row = 46, gap = 10, top = 6, bottom = 22;
+  const height = top + names.length * (row + gap) + bottom, plot = width - left - right;
+  const end = Math.max(points[points.length - 1].time, 1), x = t => left + plot * t / end;
+  const chart = svg("svg", { viewBox: `0 0 ${width} ${height}`, height, role: "img",
+    "aria-label": "시간에 따른 종류별 인식 수량. 같은 내용이 아래 인식 요약 표에 있습니다." });
+  // 판정에 쓰지 않은 구간
+  points.forEach((p, i) => { if (!p.usable) { const next = points[i + 1] ? points[i + 1].time : p.time + 0.2;
+    chart.append(svg("rect", { x: x(p.time), y: top, width: Math.max(x(next) - x(p.time), 1), height: height - top - bottom, fill: "#eceef2" })); } });
+  names.forEach((name, index) => {
+    const y0 = top + index * (row + gap), kind = info.kinds[index];
+    const most = Math.max(kind.count, ...points.map(p => p.counts[name] || 0), 1);
+    const y = v => y0 + row - (row - 8) * v / most;
+    chart.append(svg("line", { x1: left, x2: width - right, y1: y(0), y2: y(0), stroke: css("--line") }));
+    chart.append(svg("text", { x: 0, y: y0 + 16, "font-size": 12.5, fill: css("--text") }, name));
+    chart.append(svg("text", { x: left - 6, y: y(most) + 4, "font-size": 11, fill: css("--muted"), "text-anchor": "end" }, String(most)));
+    chart.append(svg("text", { x: left - 6, y: y(0) + 4, "font-size": 11, fill: css("--muted"), "text-anchor": "end" }, "0"));
+    let path = "";
+    points.forEach((p, i) => { const v = y(p.counts[name] || 0); path += i ? `H${x(p.time).toFixed(1)}V${v.toFixed(1)}` : `M${x(p.time).toFixed(1)},${v.toFixed(1)}`; });
+    chart.append(svg("path", { d: path, fill: "none", stroke: color(name), "stroke-width": 2, "stroke-linejoin": "round" }));
+    for (const event of (run.meta.events || []).filter(e => e.name === name && !e.initial)) {
+      const ex = x(event.decided);
+      chart.append(svg("line", { x1: ex, x2: ex, y1: y0, y2: y0 + row, stroke: css("--text"), "stroke-width": 1, "stroke-dasharray": "3 3" }));
+      chart.append(svg("text", { x: ex + 3, y: y0 + 9, "font-size": 10.5, fill: css("--text") }, event.type));
+    }
+  });
+  const ticks = Math.min(6, Math.max(2, Math.floor(plot / 110)));
+  for (let i = 0; i <= ticks; i++) { const t = end * i / ticks;
+    chart.append(svg("text", { x: x(t), y: height - 6, "font-size": 11, fill: css("--muted"), "text-anchor": i === ticks ? "end" : i ? "middle" : "start" }, clock(t))); }
+  if (run.record) { const cx = x(run.record.time);
+    chart.append(svg("line", { x1: cx, x2: cx, y1: top, y2: height - bottom, stroke: css("--text"), "stroke-width": 1.5 })); }
+  const hair = svg("line", { y1: top, y2: height - bottom, stroke: css("--muted"), "stroke-width": 1, visibility: "hidden" });
+  chart.append(hair);
+  const at = event => { const box = chart.getBoundingClientRect();
+    const time = (event.clientX - box.left - left) / plot * end;
+    let best = 0; points.forEach((p, i) => { if (Math.abs(p.time - time) < Math.abs(points[best].time - time)) best = i; });
+    return [best, box]; };
+  chart.onpointermove = event => { const [i, box] = at(event), p = points[i], tip = $("tip");
+    hair.setAttribute("x1", x(p.time)); hair.setAttribute("x2", x(p.time)); hair.setAttribute("visibility", "visible");
+    tip.replaceChildren(el("b", { textContent: clock(p.time) }), ...names.map(n => el("div", {}, el("span", { className: "swatch", style: `background:${color(n)}` }), `${n} ${p.counts[n] || 0}개`)),
+      ...(p.usable ? [] : [el("div", { textContent: "판정에 쓰지 않은 프레임" })]));
+    tip.style.display = "block";
+    const tx = x(p.time) + 12; tip.style.left = (tx + tip.offsetWidth > box.width ? x(p.time) - tip.offsetWidth - 12 : tx) + "px"; tip.style.top = "4px"; };
+  chart.onpointerleave = () => { hair.setAttribute("visibility", "hidden"); $("tip").style.display = "none"; };
+  chart.onclick = event => seek(at(event)[0]);
+  chart.style.cursor = "pointer";
+  host.replaceChildren($("tip"), chart);
+  $("legend").replaceChildren(...names.map(n => el("span", {}, el("span", { className: "swatch", style: `background:${color(n)}` }), n)),
+    el("span", {}, el("span", { className: "swatch", style: "background:#eceef2;border:1px solid #cfd3da" }), "판정에 쓰지 않은 구간"),
+    el("span", { textContent: "┆ 판정이 확정된 때" }));
+}
+addEventListener("resize", () => current && renderChart(current));
+
+// ---------- 끝난 뒤 ----------
+function finish(run) {
+  const meta = run.meta;
+  loadHistory();
+  if (meta.status !== "done") return;
+  const summary = meta.summary, percent = v => v === null ? "-" : `${Math.round(v * 100)}%`;
+  const table = el("table", {}, el("tr", {}, ...["종류", "가장 자주 나온 수량", "그 수량인 프레임", "범위", "평균 점수"].map((t, i) => el("th", { className: i ? "num" : "", textContent: t }))));
+  for (const [name, k] of Object.entries(summary.kinds)) table.append(el("tr", {},
+    el("td", {}, el("span", { className: "swatch", style: `background:${color(name)}` }), name),
+    el("td", { className: "num", textContent: `${k.usual}개` }), el("td", { className: "num", textContent: percent(k.steady) }),
+    el("td", { className: "num", textContent: `${k.least}~${k.most}개` }), el("td", { className: "num", textContent: percent(k.score) })));
+  const lines = [`모델 ${meta.model.file} (${meta.model.sha256.slice(0, 8)}) · 탐지 기준 ${meta.options.confidence}`];
+  if (meta.kind === "video") lines.push(`분석한 프레임 ${summary.frames}개 중 판정에 쓴 프레임 ${summary.usable}개 · 판정 시간 ${meta.options.seconds}초`);
+  $("summary").replaceChildren(table, el("p", { className: "note", textContent: lines.join(" / ") }));
+  $("summaryCard").hidden = false;
+  // 의견
+  const saved = meta.feedback || {};
+  for (const b of $("verdicts").children) b.setAttribute("aria-pressed", b.textContent === saved.verdict);
+  $("expected").replaceChildren(...(meta.kind === "image" ? [el("span", { style: "font-size:13px;color:var(--muted)", textContent: "실제 수량(선택):" }),
+    ...info.kinds.map(k => el("label", {}, k.name, el("input", { type: "number", min: 0, max: 100, value: saved.expected && k.name in saved.expected ? saved.expected[k.name] : "" })))] : []));
+  $("memo").value = saved.memo || "";
+  $("feedbackState").textContent = saved.saved ? `저장됨 (${saved.saved.replace("T", " ")})` : "";
+  $("feedbackCard").hidden = false;
+}
+$("saveFeedback").onclick = async () => {
+  const run = current, pressed = [...$("verdicts").children].find(b => b.getAttribute("aria-pressed") === "true");
+  const expected = {};
+  for (const label of $("expected").querySelectorAll("label")) { const value = label.querySelector("input").value;
+    if (value !== "") expected[label.firstChild.textContent] = Number(value); }
+  try {
+    const saved = await api(`/api/runs/${run.id}/feedback`, { method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ verdict: pressed ? pressed.textContent : null, expected, memo: $("memo").value }) });
+    $("feedbackState").textContent = `저장됨 (${saved.saved.replace("T", " ")})`;
+    loadHistory();
+  } catch (error) { $("feedbackState").textContent = error.message; }
+};
+
+start().catch(error => show($("uploadError"), "서버에서 설정을 읽지 못했습니다: " + error.message));
+</script>
+</body>
+</html>

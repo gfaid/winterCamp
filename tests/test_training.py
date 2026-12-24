@@ -203,7 +203,7 @@ def test_로봇_정책으로_거절되면_기다리지_않고_바로_알린다(m
 
 def test_Commons는_연락처가_있어야_받는다(tmp_path):
     work = public.Work(tmp_path, [row(page_url="https://commons.wikimedia.org/wiki/File:A.jpg")])
-    for contact in ("", "내 이름", "a b@c.d", "+82"):
+    for contact in ("", "내 이름", "a b@c.d", "+82 10-0000-0000"):
         with pytest.raises(ValueError, match="--contact"):
             public.fetch(work, pause=0, contact=contact)
     assert next(iter(work.entries.values()))["status"] == "waiting"

@@ -203,16 +203,15 @@ def download(url: str, tries: int = 4, contact: str = "") -> bytes:
 
 
 def fetch(work: Work, pause: float, only: str | None = None, contact: str = "") -> None:
-    if contact and not re.fullmatch(r"(https?://[!-'*-~]+|[!-'*-~]+@[!-'*-~]+\.[!-'*-~]+"
-                                    r"|\+\d[\d -]{6,20})", contact):
-        raise ValueError("--contact에는 이메일, http로 시작하는 주소, +로 시작하는 전화번호 중 하나를 넣으세요")
+    if contact and not re.fullmatch(r"(https?://[!-'*-~]+|[!-'*-~]+@[!-'*-~]+\.[!-'*-~]+)", contact):
+        raise ValueError("--contact에는 이메일이나 http로 시작하는 주소를 넣으세요")
     for key, entry in work.entries.items():
         source, row = entry["source"], entry["row"]
         if source == "desk" or (only and source != only) or work.image(key).exists():
             continue
         if source == "commons" and not contact:
             raise ValueError("Wikimedia는 연락처를 밝힌 프로그램만 받아줍니다. "
-                             "--contact에 이메일, 주소, 전화번호 중 하나를 넣으세요")
+                             "--contact에 이메일이나 저장소 주소를 넣으세요")
         urls = [row["image_url"]]
         if source == "commons":
             urls = thumbnail(row["image_url"], row["width"])
@@ -547,7 +546,7 @@ def main() -> int:
     command = commands.add_parser("fetch", help="사진을 받는다")
     command.add_argument("--pause", type=float, default=2.0, help="Commons 사진 사이의 간격(초)")
     command.add_argument("--contact", default="",
-                         help="Wikimedia에 알릴 연락처(이메일, 주소, 전화번호). Commons를 받을 때만 보낸다")
+                         help="Wikimedia에 알릴 연락처(이메일이나 주소). Commons를 받을 때만 보낸다")
     command.add_argument("--only", choices=("lvis", "commons"))
     commands.add_parser("roboflow", help="Study desk items zip을 넣는다").add_argument(
         "--zip", type=Path, required=True)

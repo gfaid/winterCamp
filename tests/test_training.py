@@ -103,6 +103,30 @@ def test_배포한_목록을_읽고_확인_못함은_빈_값이_된다():
     assert seen == {0: 137, 1: 115, 2: 127}
 
 
+def test_COCO_목록은_첫_목록과_겹치지_않고_허용한_라이선스만_있다():
+    first, second = (public.read_rows(ROOT / "training" / f"training_images{name}.csv")
+                     for name in ("", "_coco"))
+    added = public.build_entries(second)
+    assert len(public.build_entries(first + second)) == 331 + len(added)
+    assert {e["source"] for e in added.values()} == {"lvis"}
+    assert {r["license"] for r in second} == {"CC BY 2.0", "CC BY-SA 2.0"}
+
+
+def test_LVIS_라벨은_여러_파일에서_찾고_없는_번호는_제외한다(tmp_path):
+    names = [{"id": 1, "name": "calculator"}, {"id": 2, "name": "book"}]
+    for part, number in (("val", 7), ("train", 8)):
+        with zipfile.ZipFile(tmp_path / f"{part}.zip", "w") as z:
+            z.writestr("lvis.json", json.dumps({
+                "categories": names, "images": [{"id": number, "width": 100, "height": 200}],
+                "annotations": [{"image_id": number, "category_id": c, "bbox": [10, 20, 30, 40]}
+                                for c in (1, 2)]}))
+    work = public.Work(tmp_path / "w", [row(notes=f"COCO id {n}") for n in (7, 8, 9)])
+    public.add_lvis(work, [tmp_path / "val.zip", tmp_path / "train.zip"])
+    a, b, c = work.entries.values()
+    assert a["boxes"] == b["boxes"] == [[0, 0.1, 0.1, 0.4, 0.3]]
+    assert c["status"] == "excluded"
+
+
 def test_번호가_가까운_책상_사진은_한_묶음이다():
     groups = public.desk_groups(["IMG_1", "IMG_9", "IMG_E12", "IMG_40"])
     assert groups["IMG_1"] == groups["IMG_9"] == groups["IMG_E12"] != groups["IMG_40"]

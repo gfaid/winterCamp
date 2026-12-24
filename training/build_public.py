@@ -257,21 +257,22 @@ def drop_laptop_keys(boxes: list[list]) -> list[list]:
         b[0] == 2 and any(overlap(b[1:], x, "a") > 0.5 for x in laptops))]
 
 
-def add_lvis(work: Work, path: Path) -> None:
-    with zipfile.ZipFile(path) as z:
-        data = json.loads(z.read(next(n for n in z.namelist() if n.endswith(".json"))))
-    kinds = {c["id"]: LVIS_NAMES[c["name"]] for c in data["categories"] if c["name"] in LVIS_NAMES}
-    images = {i["id"]: i for i in data["images"]}
-    found = defaultdict(list)
-    for a in data["annotations"]:
-        if a["category_id"] in kinds:
-            found[a["image_id"]].append((kinds[a["category_id"]], a["bbox"]))
+def add_lvis(work: Work, paths: list[Path]) -> None:
+    images, found = {}, defaultdict(list)
+    for path in paths:  # val과 train은 사진이 겹치지 않는다
+        with zipfile.ZipFile(path) as z:
+            data = json.loads(z.read(next(n for n in z.namelist() if n.endswith(".json"))))
+        kinds = {c["id"]: LVIS_NAMES[c["name"]] for c in data["categories"] if c["name"] in LVIS_NAMES}
+        images.update({i["id"]: i for i in data["images"]})
+        for a in data["annotations"]:
+            if a["category_id"] in kinds:
+                found[a["image_id"]].append((kinds[a["category_id"]], a["bbox"]))
     for key, entry in work.of("lvis").items():
         if entry["status"] in ("reviewed", "excluded"):
             continue
         image = images.get(int(re.search(r"\d+", key)[0]))
         if image is None:
-            work.exclude(key, "라벨을 못 맞춤: LVIS v1 val에 없는 번호")
+            work.exclude(key, "라벨을 못 맞춤: LVIS v1에 없는 번호")
             continue
         w, h = image["width"], image["height"]
         boxes = [[c, x / w, y / h, (x + bw) / w, (y + bh) / h]
@@ -541,7 +542,9 @@ def report(work: Work) -> str:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description="공개 사진으로 학습 자료를 만든다")
-    parser.add_argument("--csv", type=Path, default=Path("training/training_images.csv"))
+    parser.add_argument("--csv", type=Path, nargs="+",
+                        default=[Path("training/training_images.csv"),
+                                 Path("training/training_images_coco.csv")])
     parser.add_argument("--folder", type=Path, default=Path("dataset/public"))
     commands = parser.add_subparsers(dest="command", required=True)
     command = commands.add_parser("fetch", help="사진을 받는다")
@@ -551,8 +554,8 @@ def main() -> int:
     command.add_argument("--only", choices=("lvis", "commons"))
     commands.add_parser("roboflow", help="Study desk items zip을 넣는다").add_argument(
         "--zip", type=Path, required=True)
-    commands.add_parser("lvis", help="LVIS v1 val 라벨을 넣는다").add_argument(
-        "--json", type=Path, required=True)
+    commands.add_parser("lvis", help="LVIS v1 라벨을 넣는다").add_argument(
+        "--json", type=Path, nargs="+", required=True)
     command = commands.add_parser("draft", help="라벨 초안을 만든다")
     command.add_argument("--model", default="yoloe-11l-seg.pt")
     command.add_argument("--confidence", type=float, default=0.3)
@@ -566,7 +569,7 @@ def main() -> int:
     commands.add_parser("report", help="사진 수를 보여준다")
     args = parser.parse_args()
     try:
-        work = Work(args.folder, read_rows(args.csv))
+        work = Work(args.folder, [row for path in args.csv for row in read_rows(path)])
         if args.command == "fetch":
             fetch(work, args.pause, args.only, args.contact)
         elif args.command == "roboflow":

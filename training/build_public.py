@@ -454,9 +454,9 @@ def write_review(work: Work, size: int = 60) -> list[Path]:
             for key in keys[start:start + size]:
                 entry = work.entries[key]
                 with Image.open(work.image(key)) as image:
-                    image.thumbnail((1100, 1100))
+                    image.thumbnail((900, 900))  # Drive 연결의 업로드 한도(7MB)에 맞춘다
                     buffer = io.BytesIO()
-                    image.save(buffer, "JPEG", quality=80)
+                    image.save(buffer, "JPEG", quality=70)
                 items.append({"key": key, "boxes": entry["boxes"], "flags": entry["flags"],
                               "title": f"{entry['row']['class']} · {entry['row']['notes']}",
                               "image": base64.b64encode(buffer.getvalue()).decode()})

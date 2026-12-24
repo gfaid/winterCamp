@@ -3,6 +3,7 @@
     python training/build_public.py fetch                      # LVIS와 Commons 사진 받기
     python training/build_public.py roboflow --zip 파일.zip     # 직접 받은 Study desk items
     python training/build_public.py lvis --json lvis_v1_val.json.zip
+    python training/build_public.py raw ext_raw_*.zip          # 모아 둔 확장 사진과 원본 라벨
     python training/build_public.py draft                      # 자동 초안(ultralytics 필요)
     python training/build_public.py review                     # 검수용 review_*.html 만들기
     python training/build_public.py apply 검수결과.json
@@ -34,6 +35,7 @@ from PIL import Image, ImageOps
 
 UNKNOWN = "확인 못함"
 CLASSES = ("calculator", "mouse", "keyboard")
+SOURCES = ("desk", "lvis", "commons", "openimages")
 KOREAN = {"계산기": 0, "마우스": 1, "키보드": 2}
 DESK_GAP = 10  # IMG 번호가 이만큼 넘게 떨어지면 다른 묶음으로 본다
 MAX_SIDE = 1600  # 학습 크기(960)보다 넉넉하게 줄인다
@@ -63,6 +65,8 @@ def origin(row: dict) -> str:
         return "commons"
     if "COCO id" in row["notes"]:
         return "lvis"
+    if "Open Images V7" in row["notes"]:
+        return "openimages"
     raise ValueError(f"출처를 알 수 없는 행입니다: {row}")
 
 
@@ -91,6 +95,9 @@ def build_entries(rows: list[dict]) -> dict[str, dict]:
             key = f"{groups[name]}_{name.removeprefix('IMG_')}"
         elif kind == "lvis":
             key = f"lvis-{re.search(r'COCO id (\d+)', row['notes'])[1]}_0"
+        elif kind == "openimages":  # 같은 사람이 찍은 사진은 한 묶음으로 본다
+            group = _short(row["author"] or row["page_url"])
+            key = f"oi-{group}_{re.search(r'/ id (\w+)', row['notes'])[1]}"
         else:
             # 같은 사람이 같은 종류를 찍은 사진은 연속 촬영일 수 있어 한 묶음으로 본다.
             group = _short(f"{row['author'] or row['page_url']}|{row['class']}")
@@ -344,6 +351,27 @@ def add_roboflow(work: Work, path: Path) -> None:
                          boxes=parse_yolo(z.read(label).decode(), kinds))
 
 
+def add_raw(work: Work, path: Path) -> int:
+    """확장 사진 zip(images, labels)을 넣는다. 파일 이름은 "출처-번호"다."""
+    names = {f"{k.split('-')[0]}-{k.rsplit('_', 1)[1] if e['source'] == 'openimages' else k[5:-2]}": k
+             for k, e in work.entries.items() if e["source"] in ("openimages", "lvis")}
+    count = 0
+    with zipfile.ZipFile(path) as z:
+        for photo in (n for n in z.namelist() if n.startswith("images/")):
+            key = names.get(Path(photo).stem)
+            if key is None:
+                raise ValueError(f"목록에 없는 사진입니다: {photo}")
+            entry = work.entries[key]
+            if entry["status"] in ("reviewed", "excluded"):
+                continue
+            store_image(z.read(photo), work.image(key), rotate=False)
+            label = z.read(f"labels/{Path(photo).stem}.txt").decode()
+            entry.update(status="labeled", reason="", flags=[],
+                         boxes=parse_yolo(label, {i: i for i in range(len(CLASSES))}))
+            count += 1
+    return count
+
+
 # ---------- 옮기기 ----------
 
 PACK_BYTES = 9_000_000  # Drive 연결이 한 번에 받을 수 있는 크기(10MB)보다 작게
@@ -447,7 +475,7 @@ def write_review(work: Work, size: int = 60) -> list[Path]:
     # 확인할 것이 있는 사진을 앞에 둔다.
     ready.sort(key=lambda k: (work.entries[k]["source"], not work.entries[k]["flags"], k))
     pages = []
-    for source in ("lvis", "commons", "desk"):
+    for source in SOURCES:
         keys = [k for k in ready if work.entries[k]["source"] == source]
         for start in range(0, len(keys), size):
             items = []
@@ -511,7 +539,7 @@ def finish(work: Work) -> dict[str, dict]:
 
 def attribution(used: dict[str, dict]) -> str:
     title = {"desk": "Roboflow Universe — Study desk items", "commons": "Wikimedia Commons",
-             "lvis": "LVIS v1 / COCO 2017 (Flickr)"}
+             "lvis": "LVIS v1 / COCO 2017 (Flickr)", "openimages": "Open Images V7 (Flickr)"}
     lines = ["# 학습에 쓴 공개 사진의 출처", "",
              "모든 사진은 jpg로 바꾸고 긴 변을 1600픽셀 이하로 줄였으며 촬영 정보(EXIF)를 지웠다. "
              "CC BY-SA 사진을 고쳐 배포할 때는 같은 라이선스를 따른다. 빈칸은 확인하지 못한 것이다."]
@@ -527,7 +555,7 @@ def attribution(used: dict[str, dict]) -> str:
 
 def report(work: Work) -> str:
     lines = []
-    for source in ("desk", "lvis", "commons"):
+    for source in SOURCES:
         entries = work.of(source).values()
         done = [e for e in entries if e["status"] == "reviewed"]
         shown = Counter(c for e in done for c in {b[0] for b in e["boxes"]})
@@ -544,25 +572,28 @@ def main() -> int:
     parser = argparse.ArgumentParser(description="공개 사진으로 학습 자료를 만든다")
     parser.add_argument("--csv", type=Path, nargs="+",
                         default=[Path("training/training_images.csv"),
-                                 Path("training/training_images_coco.csv")])
+                                 Path("training/training_images_coco.csv"),
+                                 Path("training/training_images_ext_raw.csv")])
     parser.add_argument("--folder", type=Path, default=Path("dataset/public"))
     commands = parser.add_subparsers(dest="command", required=True)
     command = commands.add_parser("fetch", help="사진을 받는다")
     command.add_argument("--pause", type=float, default=2.0, help="Commons 사진 사이의 간격(초)")
     command.add_argument("--contact", default="",
                          help="Wikimedia에 알릴 연락처(이메일이나 주소). Commons를 받을 때만 보낸다")
-    command.add_argument("--only", choices=("lvis", "commons"))
+    command.add_argument("--only", choices=("lvis", "commons", "openimages"))
     commands.add_parser("roboflow", help="Study desk items zip을 넣는다").add_argument(
         "--zip", type=Path, required=True)
     commands.add_parser("lvis", help="LVIS v1 라벨을 넣는다").add_argument(
         "--json", type=Path, nargs="+", required=True)
+    commands.add_parser("raw", help="확장 사진 zip을 넣는다").add_argument(
+        "zips", type=Path, nargs="+")
     command = commands.add_parser("draft", help="라벨 초안을 만든다")
     command.add_argument("--model", default="yoloe-11l-seg.pt")
     command.add_argument("--confidence", type=float, default=0.3)
     commands.add_parser("review", help="검수용 화면을 만든다")
     commands.add_parser("apply", help="검수 결과를 넣는다").add_argument("result", type=Path, nargs="+")
     commands.add_parser("pack", help="사진과 라벨을 9MB 이하 zip으로 나눈다").add_argument(
-        "--source", choices=("desk", "lvis", "commons"), required=True)
+        "--source", choices=SOURCES, required=True)
     commands.add_parser("unpack", help="pack으로 만든 zip을 넣는다").add_argument(
         "zips", type=Path, nargs="+")
     commands.add_parser("finish", help="검수한 사진으로 학습 자료를 만든다")
@@ -576,6 +607,9 @@ def main() -> int:
             add_roboflow(work, args.zip)
         elif args.command == "lvis":
             add_lvis(work, args.json)
+        elif args.command == "raw":
+            for path in args.zips:
+                print(path, add_raw(work, path))
         elif args.command == "draft":
             draft(work, args.model, args.confidence)
         elif args.command == "review":

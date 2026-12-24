@@ -127,6 +127,24 @@ def test_LVIS_라벨은_여러_파일에서_찾고_없는_번호는_제외한다
     assert c["status"] == "excluded"
 
 
+def test_확장_목록은_앞의_목록과_겹치지_않고_원본_라벨을_넣을_수_있다(tmp_path):
+    first, second, extra = (public.read_rows(ROOT / "training" / f"training_images{name}.csv")
+                            for name in ("", "_coco", "_ext_raw"))
+    assert len(public.build_entries(first + second + extra)) == len(first) + len(second) + len(extra)
+    rows = [r for r in extra if public.origin(r) == "openimages"][:1] + [
+        r for r in extra if public.origin(r) == "lvis"][:1]
+    work = public.Work(tmp_path / "w", rows)
+    names = [f"oi-{rows[0]['notes'].split('/ id ')[1].split(';')[0]}",
+             f"lvis-{rows[1]['notes'].split('COCO id ')[1].split(';')[0]}"]
+    with zipfile.ZipFile(tmp_path / "raw.zip", "w") as z:
+        for name in names:
+            z.writestr(f"images/{name}.jpg", photo())
+            z.writestr(f"labels/{name}.txt", "2 0.5 0.5 0.2 0.4\n")
+    assert public.add_raw(work, tmp_path / "raw.zip") == 2
+    for key, entry in work.entries.items():
+        assert entry["boxes"] == [[2, 0.4, 0.3, 0.6, 0.7]] and work.image(key).exists()
+
+
 def test_번호가_가까운_책상_사진은_한_묶음이다():
     groups = public.desk_groups(["IMG_1", "IMG_9", "IMG_E12", "IMG_40"])
     assert groups["IMG_1"] == groups["IMG_9"] == groups["IMG_E12"] != groups["IMG_40"]

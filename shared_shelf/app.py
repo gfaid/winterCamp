@@ -202,8 +202,10 @@ def main(argv: list[str] | None = None) -> int:
     command.add_argument("--host", default="127.0.0.1",
                          help="다른 컴퓨터에서도 열려면 0.0.0.0. 로그인이 없으니 믿을 수 있는 네트워크에서만 쓴다")
     command.add_argument("--port", type=int, default=8000)
+    command.add_argument("--save-uploads", action="store_true",
+                         help="올린 파일과 결과를 저장한다. 없으면 서버를 끌 때 지운다(저장은 임시 중단 중)")
     command.add_argument("--uploads", type=Path, default=Path("dataset/uploads"),
-                         help="올린 파일과 결과를 둘 폴더")
+                         help="--save-uploads일 때 올린 파일과 결과를 둘 폴더")
     command.add_argument("--limit-mb", type=int, default=300, help="올릴 수 있는 파일 크기")
     command = commands.add_parser("web-export", help="웹 화면에 올린 파일에서 학습용 초안을 꺼낸다")
     command.add_argument("--uploads", type=Path, default=Path("dataset/uploads"))
@@ -222,7 +224,8 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.command == "web":
         from .web.server import serve
-        return serve(config, args.uploads, args.host, args.port, max(args.limit_mb, 1))
+        return serve(config, args.uploads, args.host, args.port, max(args.limit_mb, 1),
+                     args.save_uploads)
     if args.command == "web-export":
         from .web.runs import export
         saved = export(args.uploads, args.output, list(config.shape.labels), max(args.every, 0.1))

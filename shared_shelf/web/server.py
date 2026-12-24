@@ -15,6 +15,8 @@
 
 import json
 import re
+import shutil
+import tempfile
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -27,10 +29,13 @@ PAGE = Path(__file__).with_name("index.html")
 _RUN = re.compile(r"^/api/runs/([0-9]{8}-[0-9]{6}-[0-9a-f]{6})(?:/(frames|image|cancel|feedback)(?:/(\d{1,7}))?)?$")
 
 
+TEMPORARY_RUNS = 20  # 저장하지 않을 때 서버가 켜져 있는 동안 남겨 둘 개수
+
+
 def create_server(config: Config, uploads: Path, host: str = "127.0.0.1", port: int = 8000,
-                  limit_mb: int = 300, make_detector=None) -> ThreadingHTTPServer:
+                  limit_mb: int = 300, make_detector=None, saving: bool = True) -> ThreadingHTTPServer:
     extra = {"make_detector": make_detector} if make_detector else {}
-    runs = Runs(config, uploads, limit_mb * 1_000_000, **extra)
+    runs = Runs(config, uploads, limit_mb * 1_000_000, keep=None if saving else TEMPORARY_RUNS, **extra)
 
     class Handler(_Handler):
         pass
@@ -142,6 +147,7 @@ class _Handler(BaseHTTPRequestHandler):
             "labels": list(config.shape.labels),
             "kinds": [{"name": k.name, "label": k.label, "count": len(k.marker_ids)}
                       for k in config.kinds],
+            "saving": runs.keep is None, "temporary_runs": TEMPORARY_RUNS,
             "limit_mb": runs.limit // 1_000_000, "max_video_seconds": MAX_VIDEO_SECONDS,
             "formats": sorted(IMAGES | VIDEOS), "verdicts": list(VERDICTS),
             "shelf": {"floors": config.shelf.floors, "slots": config.shelf.slots},
@@ -178,19 +184,27 @@ def _state(run, since: int) -> dict:
     }
 
 
-def serve(config: Config, uploads: Path, host: str, port: int, limit_mb: int) -> int:
+def serve(config: Config, uploads: Path, host: str, port: int, limit_mb: int, save: bool = False) -> int:
     if not list(config.shape.model.parent.glob("*.onnx")):
         print(f"형태 인식 모델이 없습니다: {config.shape.model}\n"
               "training 폴더의 안내대로 학습한 shelf.onnx를 models 폴더에 넣으세요.")
         return 1
+    # 저장하지 않을 때는 임시 폴더에 두었다가 서버를 끌 때 지운다. 분석과 다시 재생에는 원본이 필요하다.
+    temporary = None if save else Path(tempfile.mkdtemp(prefix="shared-shelf-web-"))
+    uploads = temporary or uploads
     try:
-        server = create_server(config, uploads, host, port, limit_mb)
+        server = create_server(config, uploads, host, port, limit_mb, saving=save)
     except OSError as error:
+        if temporary:
+            shutil.rmtree(temporary, ignore_errors=True)
         print(f"서버를 열 수 없습니다({host}:{port}): {error}")
         return 1
     shown = "localhost" if host in ("127.0.0.1", "localhost") else host
     print(f"테스트 화면: http://{shown}:{port}  (끝내려면 Ctrl+C)")
-    print(f"올린 파일과 결과: {Path(uploads).resolve()}")
+    if save:
+        print(f"올린 파일과 결과: {Path(uploads).resolve()}")
+    else:
+        print("올린 파일과 결과는 저장하지 않습니다. 서버를 끄면 모두 지워집니다(저장하려면 --save-uploads).")
     if host not in ("127.0.0.1", "localhost"):
         print("로그인이 없습니다. 같은 네트워크의 누구나 올리고 볼 수 있으니 믿을 수 있는 곳에서만 여세요.")
     try:
@@ -199,4 +213,6 @@ def serve(config: Config, uploads: Path, host: str, port: int, limit_mb: int) ->
         pass
     finally:
         server.server_close()
+        if temporary:
+            shutil.rmtree(temporary, ignore_errors=True)
     return 0

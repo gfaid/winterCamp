@@ -11,6 +11,7 @@ import json
 import logging
 import queue
 import secrets
+import shutil
 import threading
 import time
 from dataclasses import asdict, replace
@@ -68,8 +69,10 @@ class Run:
 
 
 class Runs:
-    def __init__(self, config: Config, folder: Path, limit: int, make_detector=OnnxDetector):
+    def __init__(self, config: Config, folder: Path, limit: int, make_detector=OnnxDetector,
+                 keep: int | None = None):
         self.config, self.folder, self.limit = config, Path(folder), limit
+        self.keep = keep  # 남겨 둘 개수. None이면 모두 남긴다(저장하는 경우)
         self._make_detector = make_detector
         self._runs: dict[str, Run] = {}
         self._lock = threading.Lock()
@@ -162,6 +165,13 @@ class Runs:
         run.save()
         with self._lock:
             self._runs[run_id] = run
+            old = [r for r in sorted(self._runs.values(), key=lambda r: r.id)
+                   if r.meta["status"] in ("done", "failed")]
+            dropped = old[:max(len(old) - self.keep, 0)] if self.keep is not None else []
+            for other in dropped:
+                del self._runs[other.id]
+        for other in dropped:  # 저장하지 않을 때는 오래된 파일부터 지워 디스크를 비운다
+            shutil.rmtree(other.folder, ignore_errors=True)
         self._queue.put(run)
         return run
 

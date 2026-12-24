@@ -126,7 +126,7 @@ textarea { width: 100%; font: inherit; border: 1px solid var(--line); border-rad
       </select></label>
       <div class="counts">품목별 총 수량<div class="row" id="counts"></div></div>
       <p class="note">영상에서 관리하는 물품의 전체 개수입니다. 영상 내내 보이지 않은 물품은 대여 중으로 봅니다.</p>
-      <p class="note">올린 파일과 결과는 이 서버의 <code>dataset/uploads</code>에 저장되어 모델을 고치는 데 쓰일 수 있습니다. 얼굴이나 이름이 보이는 파일은 올리지 마세요.</p>
+      <p class="note" id="savingNote"></p>
     </section>
     <section class="card"><h2>올린 기록</h2><ul id="history"></ul><p class="note" id="historyEmpty">아직 올린 파일이 없습니다.</p></section>
   </div>
@@ -217,6 +217,9 @@ async function start() {
   $("speeds").replaceChildren(...SPEEDS.map(value => el("button", { type: "button", textContent: value.toFixed(1) + "배",
     onclick: () => { speed = value; if (current) current.anchor = null; markSpeed(); } })));
   markSpeed();
+  $("savingNote").textContent = info.saving
+    ? "올린 파일과 결과는 이 서버에 저장되어 모델을 고치는 데 쓰일 수 있습니다. 얼굴이나 이름이 보이는 파일은 올리지 마세요."
+    : `올린 파일과 결과는 저장하지 않습니다. 최근 ${info.temporary_runs}개만 잠시 두었다가 서버를 끄면 모두 지웁니다.`;
   $("modelNote").textContent = `물품 ${info.kinds.map(k => k.name).join(", ")} · 선반 ${info.shelf.floors}층 ${info.shelf.slots}칸`;
   for (const verdict of info.verdicts) $("verdicts").append(el("button", { type: "button", textContent: verdict,
     onclick: event => { for (const b of $("verdicts").children) b.setAttribute("aria-pressed", b === event.target); } }));

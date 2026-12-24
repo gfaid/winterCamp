@@ -54,7 +54,7 @@ py -m venv .venv
 .venv\Scripts\python -m pytest
 ```
 
-`208 passed`가 나오면 정상이다. 5초와 15초 설정을 모두 시험하지만, 가상의 시각을 쓰므로 실제로 기다리지 않는다.
+`209 passed`가 나오면 정상이다. 5초와 15초 설정을 모두 시험하지만, 가상의 시각을 쓰므로 실제로 기다리지 않는다.
 
 단계별로 나눠서 볼 수도 있다.
 
@@ -116,7 +116,7 @@ py -m venv .venv
 python -m shared_shelf web
 ```
 
-브라우저에서 `http://localhost:8000`을 열고 사진이나 영상을 올린다. 올린 원본과 결과는 `dataset/uploads`에 남는다.
+브라우저에서 `http://localhost:8000`을 열고 사진이나 영상을 올린다. 올린 파일은 저장하지 않고 서버를 끌 때 지운다(저장하려면 `--save-uploads`).
 
 ## 5. 연결 리스트의 링크 확인
 

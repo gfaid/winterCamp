@@ -285,6 +285,31 @@ def test_너무_큰_파일과_없는_주소는_거절한다(site):
     assert list(uploads.iterdir()) == []
 
 
+def test_저장하지_않을_때는_최근_것만_두고_지운다(web_config, tmp_path, monkeypatch):
+    from shared_shelf.web import server as web_server
+    monkeypatch.setattr(web_server, "TEMPORARY_RUNS", 2)
+    (tmp_path / "models").mkdir()
+    (tmp_path / "models" / "shelf.onnx").write_bytes(b"fake")
+    shape = web_config.shape.__class__(**{**vars(web_config.shape), "model": tmp_path / "models" / "shelf.onnx"})
+    config = web_config.__class__(**{**vars(web_config), "shape": shape})
+    server = create_server(config, tmp_path / "temporary", port=0, make_detector=BrightDetector, saving=False)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    base = f"http://127.0.0.1:{server.server_address[1]}"
+    try:
+        assert call(f"{base}/api/info")[1]["saving"] is False
+        made = []
+        for _ in range(4):
+            made.append(call(f"{base}/api/runs?name=a.png", picture())[1]["id"])
+            finished(base, made[-1])
+            time.sleep(1.05)  # 올린 번호는 초 단위다
+        assert [r["id"] for r in call(f"{base}/api/runs")[1]] == made[:0:-1][:3]
+        assert sorted(p.name for p in (tmp_path / "temporary").iterdir()) == made[1:]
+        assert call(f"{base}/api/runs/{made[0]}")[0] == 404
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
 def test_읽을_수_없는_파일은_실패로_남긴다(site):
     base, _ = site
     run_id = call(f"{base}/api/runs?name=broken.png", b"not a picture")[1]["id"]

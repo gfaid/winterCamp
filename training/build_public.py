@@ -324,6 +324,9 @@ PACK_BYTES = 9_000_000  # Drive 연결이 한 번에 받을 수 있는 크기(10
 
 def pack(work: Work, source: str, limit: int = PACK_BYTES) -> list[Path]:
     """한 출처의 사진과 라벨을 작은 zip 여러 개로 나눠 담는다."""
+    if not any(work.image(k).exists() for k in work.of(source)):
+        raise ValueError(f"{source} 사진이 하나도 없습니다. 먼저 "
+                         + ("roboflow로 zip을 넣으세요" if source == "desk" else "fetch로 받으세요"))
     for old in work.folder.glob(f"pack_{source}_*.zip"):
         old.unlink()
     parts, size = [[]], 0

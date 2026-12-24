@@ -190,6 +190,8 @@ def test_요청이_제한되면_정해_준_시간만_쉬고_또_막히면_멈춘
 def test_나눠_담은_사진과_라벨을_다른_곳에서_이어_쓴다(tmp_path):
     rows = [desk(n) for n in range(1, 6)]
     here, there = public.Work(tmp_path / "a", rows), public.Work(tmp_path / "b", rows)
+    with pytest.raises(ValueError, match="하나도 없습니다"):
+        public.pack(here, "desk")
     for key in list(here.entries)[:4]:
         here.image(key).write_bytes(photo())
         here.entries[key].update(status="labeled", boxes=[[1, .1, .1, .3, .3]])

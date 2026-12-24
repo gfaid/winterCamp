@@ -1,5 +1,6 @@
 import io
 import json
+import urllib.error
 import zipfile
 from collections import Counter
 
@@ -171,3 +172,29 @@ def test_tif는_jpg로_바꾸고_크게_찍힌_사진은_줄인다(tmp_path):
     public.store_image(data.getvalue(), tmp_path / "a.jpg", rotate=True)
     with Image.open(tmp_path / "a.jpg") as image:
         assert (image.format, image.size) == ("JPEG", (1600, 800))
+
+
+def test_요청이_제한되면_정해_준_시간만_쉬고_또_막히면_멈춘다(monkeypatch):
+    slept, calls = [], []
+
+    def limited(request, timeout):
+        calls.append(request)
+        raise urllib.error.HTTPError(request.full_url, 429, "", {"Retry-After": "600"}, None)
+    monkeypatch.setattr(public.urllib.request, "urlopen", limited)
+    monkeypatch.setattr(public.time, "sleep", slept.append)
+    with pytest.raises(public.Busy, match="이어서"):
+        public.download("https://example.org/a.jpg")
+    assert slept == [600] and len(calls) == 2
+
+
+def test_나눠_담은_사진과_라벨을_다른_곳에서_이어_쓴다(tmp_path):
+    rows = [desk(n) for n in range(1, 6)]
+    here, there = public.Work(tmp_path / "a", rows), public.Work(tmp_path / "b", rows)
+    for key in list(here.entries)[:4]:
+        here.image(key).write_bytes(photo())
+        here.entries[key].update(status="labeled", boxes=[[1, .1, .1, .3, .3]])
+    here.exclude(list(here.entries)[4], "라벨을 못 맞춤: 없음")
+    paths = public.pack(here, "desk", limit=len(photo()) * 2)
+    assert len(paths) == 2 and sum(public.unpack(there, p) for p in paths) == 5
+    assert there.entries == here.entries
+    assert sum(there.image(k).exists() for k in there.entries) == 4

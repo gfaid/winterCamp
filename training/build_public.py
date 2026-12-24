@@ -6,6 +6,8 @@
     python training/build_public.py draft                      # 자동 초안(ultralytics 필요)
     python training/build_public.py review                     # 검수용 review_*.html 만들기
     python training/build_public.py apply 검수결과.json
+    python training/build_public.py pack --source desk         # 다른 PC로 옮길 pack_*.zip 만들기
+    python training/build_public.py unpack pack_desk_*.zip
     python training/build_public.py finish                     # images, labels, 출처, 제외 목록
 
 모든 상태는 dataset/public/state.json에 있다. 검수하지 않은 사진은 finish에서 빠진다.
@@ -151,17 +153,31 @@ def store_image(data: bytes, path: Path, rotate: bool) -> None:
 
 # ---------- 사진과 라벨 ----------
 
+class Busy(Exception):
+    """서버가 요청을 줄이라고 했다. 멈췄다가 나중에 이어서 받는다."""
+
+
 def download(url: str, tries: int = 4) -> bytes:
+    """429를 받으면 서버가 정한 시간만큼 한 번 쉬고, 또 받으면 전체를 멈춘다."""
+    waited = False
     for attempt in range(tries):
         try:
             request = urllib.request.Request(url, headers={"User-Agent": AGENT})
             with urllib.request.urlopen(request, timeout=120) as response:
                 return response.read()
         except urllib.error.HTTPError as error:
-            if error.code not in (429, 500, 502, 503, 504) or attempt == tries - 1:
+            if error.code == 429:
+                wait = error.headers.get("Retry-After", "")
+                wait = int(wait) if wait.isdigit() else 60
+                if waited or wait > 900:
+                    raise Busy(f"서버가 요청을 제한했습니다. {wait}초 뒤에 같은 명령을 다시 실행하면 이어서 받습니다")
+                print(f"서버가 {wait}초 쉬라고 해서 기다립니다", file=sys.stderr, flush=True)
+                time.sleep(wait)
+                waited = True
+                continue
+            if error.code not in (500, 502, 503, 504) or attempt == tries - 1:
                 raise
-            wait = error.headers.get("Retry-After", "")
-            time.sleep(min(int(wait), 120) if wait.isdigit() else 10 * (attempt + 1))
+            time.sleep(10 * (attempt + 1))
         except (urllib.error.URLError, TimeoutError):
             if attempt == tries - 1:
                 raise
@@ -299,6 +315,50 @@ def add_roboflow(work: Work, path: Path) -> None:
             store_image(z.read(hits[0]), work.image(key), rotate=False)
             entry.update(status="labeled", reason="", flags=[],
                          boxes=parse_yolo(z.read(label).decode(), kinds))
+
+
+# ---------- 옮기기 ----------
+
+PACK_BYTES = 9_000_000  # Drive 연결이 한 번에 받을 수 있는 크기(10MB)보다 작게
+
+
+def pack(work: Work, source: str, limit: int = PACK_BYTES) -> list[Path]:
+    """한 출처의 사진과 라벨을 작은 zip 여러 개로 나눠 담는다."""
+    for old in work.folder.glob(f"pack_{source}_*.zip"):
+        old.unlink()
+    parts, size = [[]], 0
+    for key in work.of(source):
+        photo = work.image(key).stat().st_size if work.image(key).exists() else 0
+        if parts[-1] and size + photo > limit:
+            parts.append([])
+            size = 0
+        parts[-1].append(key)
+        size += photo
+    paths = []
+    for number, keys in enumerate(parts, 1):
+        paths.append(work.folder / f"pack_{source}_{number}.zip")
+        with zipfile.ZipFile(paths[-1], "w") as z:
+            z.writestr("entries.json", json.dumps(
+                {k: {n: v for n, v in work.entries[k].items() if n != "row"} for k in keys},
+                ensure_ascii=False))
+            for key in keys:
+                if work.image(key).exists():
+                    z.write(work.image(key), f"{key}.jpg")
+    return paths
+
+
+def unpack(work: Work, path: Path) -> int:
+    with zipfile.ZipFile(path) as z:
+        entries = json.loads(z.read("entries.json"))
+        for key, entry in entries.items():
+            if key not in work.entries:
+                raise ValueError(f"목록에 없는 사진입니다: {key}")
+            if work.entries[key]["status"] == "reviewed":
+                continue
+            work.entries[key].update(entry)
+            if f"{key}.jpg" in z.namelist():
+                work.image(key).write_bytes(z.read(f"{key}.jpg"))
+    return len(entries)
 
 
 # ---------- 자동 초안 ----------
@@ -467,6 +527,10 @@ def main() -> int:
     command.add_argument("--confidence", type=float, default=0.3)
     commands.add_parser("review", help="검수용 화면을 만든다")
     commands.add_parser("apply", help="검수 결과를 넣는다").add_argument("result", type=Path, nargs="+")
+    commands.add_parser("pack", help="사진과 라벨을 9MB 이하 zip으로 나눈다").add_argument(
+        "--source", choices=("desk", "lvis", "commons"), required=True)
+    commands.add_parser("unpack", help="pack으로 만든 zip을 넣는다").add_argument(
+        "zips", type=Path, nargs="+")
     commands.add_parser("finish", help="검수한 사진으로 학습 자료를 만든다")
     commands.add_parser("report", help="사진 수를 보여준다")
     args = parser.parse_args()
@@ -486,10 +550,20 @@ def main() -> int:
         elif args.command == "apply":
             for path in args.result:
                 print(path, dict(apply_review(work, path)))
+        elif args.command == "pack":
+            for path in pack(work, args.source):
+                print(path)
+        elif args.command == "unpack":
+            for path in args.zips:
+                print(path, unpack(work, path))
         elif args.command == "finish":
             finish(work)
         work.save()
         print(report(work))
+    except Busy as error:
+        work.save()
+        print(error, file=sys.stderr)
+        return 1
     except (OSError, ValueError, KeyError) as error:
         print(f"{type(error).__name__}: {error}", file=sys.stderr)
         return 1

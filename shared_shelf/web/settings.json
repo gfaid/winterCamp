@@ -1,0 +1,66 @@
+{
+ "labels": [
+  "calculator",
+  "mouse",
+  "keyboard"
+ ],
+ "input_size": 960,
+ "confidence": 0.5,
+ "overlap": 0.5,
+ "model": "shelf.onnx",
+ "models": [
+  "shelf.onnx"
+ ],
+ "rate": 2.0,
+ "timing": {
+  "rent_seconds": 5.0,
+  "return_seconds": 5.0,
+  "move_confirm_seconds": 1.0,
+  "return_miss_tolerance_seconds": 1.0,
+  "max_frame_gap_seconds": 2.0
+ },
+ "shelf": {
+  "floors": 4,
+  "slots": 4,
+  "edge_tolerance": 0.03
+ },
+ "dictionary": "DICT_4X4_50",
+ "corners": [
+  40,
+  41,
+  42,
+  43
+ ],
+ "kinds": [
+  {
+   "name": "전자계산기",
+   "label": "calculator",
+   "marker_ids": [
+    0,
+    1,
+    2,
+    3
+   ]
+  },
+  {
+   "name": "마우스",
+   "label": "mouse",
+   "marker_ids": [
+    8,
+    9,
+    10,
+    11
+   ]
+  },
+  {
+   "name": "키보드",
+   "label": "keyboard",
+   "marker_ids": [
+    12,
+    13,
+    14,
+    15
+   ]
+  }
+ ]
+}

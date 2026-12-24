@@ -54,7 +54,7 @@ py -m venv .venv
 .venv\Scripts\python -m pytest
 ```
 
-`209 passed`가 나오면 정상이다. 5초와 15초 설정을 모두 시험하지만, 가상의 시각을 쓰므로 실제로 기다리지 않는다.
+`199 passed`가 나오면 정상이다(node가 없으면 `193 passed, 6 skipped`). 5초와 15초 설정을 모두 시험하지만, 가상의 시각을 쓰므로 실제로 기다리지 않는다.
 
 단계별로 나눠서 볼 수도 있다.
 
@@ -110,13 +110,15 @@ py -m venv .venv
 
 ## 4-1. 테스트 화면 (사진·영상을 올려 형태 인식 확인)
 
-`models/shelf.onnx`가 있을 때 쓴다. 자세한 내용은 `docs/테스트화면_안내.md`에 있다.
+인식과 판정을 브라우저 안에서 하는 화면이다. 자세한 내용은 `docs/테스트화면_안내.md`에 있다.
 
 ```bat
 python -m shared_shelf web
 ```
 
-브라우저에서 `http://localhost:8000`을 열고 사진이나 영상을 올린다. 올린 파일은 저장하지 않고 서버를 끌 때 지운다(저장하려면 `--save-uploads`).
+브라우저에서 `http://localhost:8000`을 열고 사진이나 영상을 올린다. 올린 파일은 브라우저를 떠나지 않고 저장되지 않는다.
+`models` 폴더에 `shelf.onnx`가 있으면 그 모델을, 없으면 저장소에 올려 둔 모델을 쓴다.
+같은 화면이 GitHub Pages(`https://gfaid.github.io/winterCamp/`)에도 있다.
 
 ## 5. 연결 리스트의 링크 확인
 

@@ -198,24 +198,17 @@ def main(argv: list[str] | None = None) -> int:
     command.add_argument("--profile", help="기준 시간 묶음(test: 5초, operation: 15초)")
     command.add_argument("--demo", action="store_true", help="시나리오를 자동으로 진행해 영상으로 저장한다")
     command.add_argument("--video", type=Path, help="저장할 영상 파일(.mp4)")
-    command = commands.add_parser("web", help="사진과 영상을 올려 형태 인식을 시험하는 웹 화면을 연다")
+    command = commands.add_parser("web", help="사진과 영상을 올려 형태 인식을 시험하는 웹 화면을 내 컴퓨터에서 연다")
     command.add_argument("--host", default="127.0.0.1",
-                         help="다른 컴퓨터에서도 열려면 0.0.0.0. 로그인이 없으니 믿을 수 있는 네트워크에서만 쓴다")
+                         help="다른 컴퓨터에서도 열려면 0.0.0.0")
     command.add_argument("--port", type=int, default=8000)
-    command.add_argument("--save-uploads", action="store_true",
-                         help="올린 파일과 결과를 저장한다. 없으면 서버를 끌 때 지운다(저장은 임시 중단 중)")
-    command.add_argument("--uploads", type=Path, default=Path("dataset/uploads"),
-                         help="--save-uploads일 때 올린 파일과 결과를 둘 폴더")
-    command.add_argument("--limit-mb", type=int, default=300, help="올릴 수 있는 파일 크기")
-    command = commands.add_parser("web-export", help="웹 화면에 올린 파일에서 학습용 초안을 꺼낸다")
-    command.add_argument("--uploads", type=Path, default=Path("dataset/uploads"))
-    command.add_argument("--output", type=Path, default=Path("dataset/upload_drafts"))
-    command.add_argument("--every", type=float, default=1.0, help="영상에서 사진을 꺼낼 간격(초)")
+    commands.add_parser("web-settings",
+                        help="GitHub Pages에 올릴 웹 화면 설정(shared_shelf/web/settings.json)을 config.toml에서 만든다")
     args = parser.parse_args(argv)
     try:
         # 가상 카메라의 물품 그림은 기본 설정의 4종에 맞춰져 있다.
         default = "config.default.toml" if args.command == "simulate" else "config.toml"
-        web = args.command in ("web", "web-export")  # 웹 화면은 형태 인식만 시험한다
+        web = args.command in ("web", "web-settings")  # 웹 화면은 형태 인식만 시험한다
         config = load_config(args.config or default, getattr(args, "profile", None),
                              "shape" if web else getattr(args, "method", None))
     except (ConfigError, OSError) as error:
@@ -224,12 +217,10 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.command == "web":
         from .web.server import serve
-        return serve(config, args.uploads, args.host, args.port, max(args.limit_mb, 1),
-                     args.save_uploads)
-    if args.command == "web-export":
-        from .web.runs import export
-        saved = export(args.uploads, args.output, list(config.shape.labels), max(args.every, 0.1))
-        print(f"{saved}장 저장: {args.output}\n라벨은 모델이 낸 초안입니다. 검수한 뒤에만 학습에 쓰세요.")
+        return serve(config, args.host, args.port)
+    if args.command == "web-settings":
+        from .web.server import write_settings
+        print(write_settings(config))
         return 0
     if args.command == "markers":
         for path in write_sheets(config, args.output, max(args.copies, 1)):

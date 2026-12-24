@@ -18,6 +18,7 @@
 - 남은 작업: 모델 학습, 실제 카메라 시험, 책받침 학습, 직접 촬영(기획서 1차 2.8). 하지 않은 일을 완료로 적지 않는다.
 - 구현하지 않음: 앱, API 서버, 알림, 소모품, 대여자 식별. 2차 개발에서 다룬다.
 - 테스트 화면(`python -m shared_shelf web`, `docs/테스트화면_안내.md`)은 2차의 앱·API 서버가 아니라 형태 인식을 시험하는 도구다. 재고 DB에 쓰지 않는다.
+- 테스트 화면의 판정과 좌표 계산은 `shared_shelf/web/engine.js`에 JavaScript로 한 벌 더 있다. `judge.py`, `assign.py`, `recognition.py`, `shape.py`의 규칙을 고치면 `engine.js`도 같이 고치고 `tests/test_web.py`로 확인한다. `config.toml`을 고치면 `python -m shared_shelf web-settings`로 `settings.json`을 다시 만든다.
 
 ## 꼭 지킬 값
 
@@ -25,7 +26,7 @@
 - DB 반영: 판정이 끝난 뒤 3초 안.
 - 대여·반납 시각: 판정이 끝난 시각이 아니라 물품이 사라지거나 다시 보인 시각.
 - 원본 영상은 저장하지 않는다. 학습용 촬영(`capture`)만 예외이고, 선반 부분만 저장한다.
-- 테스트 화면(`web`)은 올린 원본의 저장을 **임시로 중단**했다(사용자가 정함, 2026-12-24). 임시 폴더에 두었다가 서버를 끌 때 지운다. `--save-uploads`를 붙일 때만 `dataset/uploads`에 저장한다. 사용자가 재개를 요청하면 기본값을 되돌린다.
+- 테스트 화면은 인식과 판정을 브라우저 안에서 한다(사용자가 정함, 2026-12-24). 올린 파일은 어디에도 보내거나 저장하지 않는다. 서버에 저장하던 방식은 Drive의 `shared-shelf-backup-v3-20261224`에 있다.
 - 선반은 4층, 층당 4칸. 층은 아래에서부터 1층, 칸은 카메라 기준 왼쪽부터 1번이다.
 
 ## 기술 선택 (제안, 바꿔도 됨)
@@ -45,6 +46,7 @@
 - 푸시는 개인 저장소 `gfaid/winterCamp`에만 한다. 팀 저장소 `gfaid/winterCamp_team2`에는 올리지 않는다.
 - 코드, 문서, `training/training_images*.csv`는 GitHub에, 사진, 라벨, `yolo_○of○.zip`, 모델은 Google Drive의 `shared-shelf-dataset` 폴더에 둔다. `dataset/`과 `models/`의 모델은 git에서 제외한다.
 - 저장소 맨 위의 `index.html`과 `samples/`의 테스트용 영상 4개는 GitHub Pages용이다(사용자가 정함). 영상은 사용자가 준 원본을 용량만 줄인 것이다.
+- `shared_shelf/web/model/shelf.onnx`도 GitHub Pages용으로 저장소에 둔다(사용자가 정함). `models/`의 모델을 git에서 제외하는 규칙의 예외다.
 - 공개 사진만으로 만든 모델은 **임시 모델**이다. 그 시험 점수를 실제 선반의 정확도(N1-01)로 적지 않는다.
 - CSV의 "확인 못함"은 빈 값이다. 추측해서 채우지 않는다.
 

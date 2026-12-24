@@ -1,0 +1,3 @@
+onnxruntime-web (vendor/ort*.mjs, vendor/ort-wasm-*.wasm)
+Copyright (c) Microsoft Corporation. MIT License.
+https://github.com/microsoft/onnxruntime

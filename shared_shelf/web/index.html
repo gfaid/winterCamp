@@ -126,9 +126,9 @@ textarea { width: 100%; font: inherit; border: 1px solid var(--line); border-rad
       </select></label>
       <div class="counts">품목별 총 수량<div class="row" id="counts"></div></div>
       <p class="note">영상에서 관리하는 물품의 전체 개수입니다. 영상 내내 보이지 않은 물품은 대여 중으로 봅니다.</p>
-      <p class="note" id="savingNote"></p>
+      <p class="note">인식과 판정은 이 브라우저 안에서 합니다. 올린 파일은 어디로도 보내지 않고, 이 화면을 닫으면 결과와 함께 사라집니다. 처음 분석할 때 모델(약 11MB)을 내려받습니다.</p>
     </section>
-    <section class="card"><h2>올린 기록</h2><ul id="history"></ul><p class="note" id="historyEmpty">아직 올린 파일이 없습니다.</p></section>
+    <section class="card"><h2>올린 기록</h2><ul id="history"></ul><p class="note" id="historyEmpty">아직 올린 파일이 없습니다.</p><p class="note">이 화면을 열어 둔 동안만 남습니다.</p></section>
   </div>
 
   <div id="center">
@@ -150,7 +150,7 @@ textarea { width: 100%; font: inherit; border: 1px solid var(--line); border-rad
     </section>
     <section class="card" id="summaryCard" hidden>
       <h2>인식 요약</h2><div id="summary"></div>
-      <p class="note">"그 수량인 프레임"은 센 수량이 얼마나 일정했는지입니다. 아래에 실제 수량을 적어 저장하면 정답과 비교한 정확도가 함께 나옵니다. 올린 파일 하나에서의 값이며 실제 선반의 정확도(목표 95%)는 아닙니다.</p>
+      <p class="note">"그 수량인 프레임"은 센 수량이 얼마나 일정했는지입니다. 아래에 실제 수량을 적어 반영하면 정답과 비교한 정확도가 함께 나옵니다. 올린 파일 하나에서의 값이며 실제 선반의 정확도(목표 95%)는 아닙니다.</p>
     </section>
     <section class="card" id="feedbackCard" hidden>
       <h2>결과가 맞았나요?</h2>
@@ -159,7 +159,7 @@ textarea { width: 100%; font: inherit; border: 1px solid var(--line); border-rad
       <p class="note" id="expectedNote" hidden>영상은 처음부터 끝까지 수량이 같을 때만 적어 주세요. 물품을 넣고 빼는 영상은 정확도가 낮게 나옵니다.</p>
       <textarea id="memo" rows="2" maxlength="1000" placeholder="틀린 부분이나 촬영 조건을 적어 주세요(선택)"></textarea>
       <div style="margin-top:8px; display:flex; gap:10px; align-items:center">
-        <button class="primary" id="saveFeedback">저장</button><span id="feedbackState" style="color:var(--muted)"></span></div>
+        <button class="primary" id="saveFeedback">반영</button><button id="download">결과 파일 내려받기</button><span id="feedbackState" style="color:var(--muted)"></span></div>
     </section>
   </div>
 
@@ -170,8 +170,12 @@ textarea { width: 100%; font: inherit; border: 1px solid var(--line); border-rad
   </div>
 </main>
 
-<script>
-"use strict";
+<script src="vendor/aruco-cv.js"></script>
+<script src="vendor/aruco.js"></script>
+<script src="vendor/aruco_4x4_1000.js"></script>
+<script type="module">
+import * as local from "./runs.js";
+
 const $ = id => document.getElementById(id);
 const SERIES = ["--s1", "--s2", "--s3", "--s4", "--s5", "--s6", "--s7", "--s8"];
 const css = name => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
@@ -194,12 +198,6 @@ function svg(tag, attrs = {}, text) {
   if (text !== undefined) node.textContent = text;
   return node;
 }
-async function api(path, options) {
-  const response = await fetch(path, options);
-  const body = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(body.error || `요청 실패(${response.status})`);
-  return body;
-}
 const clock = seconds => { const m = Math.floor(seconds / 60); return `${m}:${(seconds - m * 60).toFixed(1).padStart(4, "0")}`; };
 const color = name => { const i = info.kinds.findIndex(k => k.name === name || k.label === name);
   return i < 0 ? "#9aa0aa" : css(SERIES[i % SERIES.length]); };
@@ -207,8 +205,8 @@ function show(node, text) { node.hidden = !text; if (text) node.textContent = te
 
 // ---------- 시작 ----------
 async function start() {
-  info = await api("/api/info");
-  $("formats").textContent = `${info.formats.join(" ")} · 최대 ${info.limit_mb}MB`;
+  info = await local.info();
+  $("formats").textContent = info.formats.join(" ");
   $("file").accept = info.formats.join(",");
   for (const name of info.models) $("model").append(el("option", { value: name, textContent: name }));
   for (const key of ["model", "confidence", "seconds", "rate", "basis"]) $(key).value = info.defaults[key];
@@ -217,18 +215,13 @@ async function start() {
   $("speeds").replaceChildren(...SPEEDS.map(value => el("button", { type: "button", textContent: value.toFixed(1) + "배",
     onclick: () => { speed = value; if (current) current.anchor = null; markSpeed(); } })));
   markSpeed();
-  $("savingNote").textContent = info.saving
-    ? "올린 파일과 결과는 이 서버에 저장되어 모델을 고치는 데 쓰일 수 있습니다. 얼굴이나 이름이 보이는 파일은 올리지 마세요."
-    : `올린 파일과 결과는 저장하지 않습니다. 최근 ${info.temporary_runs}개만 잠시 두었다가 서버를 끄면 모두 지웁니다.`;
   $("modelNote").textContent = `물품 ${info.kinds.map(k => k.name).join(", ")} · 선반 ${info.shelf.floors}층 ${info.shelf.slots}칸`;
   for (const verdict of info.verdicts) $("verdicts").append(el("button", { type: "button", textContent: verdict,
     onclick: event => { for (const b of $("verdicts").children) b.setAttribute("aria-pressed", b === event.target); } }));
-  await loadHistory();
-  const wanted = location.hash.slice(1);
-  if (wanted) open(wanted);
+  loadHistory();
 }
-async function loadHistory() {
-  const runs = await api("/api/runs");
+function loadHistory() {
+  const runs = local.list();
   $("historyEmpty").hidden = runs.length > 0;
   $("history").replaceChildren(...runs.map(run => {
     const state = STATUS[run.status] || [run.status, ""];
@@ -242,9 +235,8 @@ async function loadHistory() {
   markHistory();
 }
 function markHistory() {
-  // 목록의 순서가 올린 기록과 같으므로 주소의 번호로 지금 보는 줄을 표시한다.
-  api("/api/runs").then(runs => [...$("history").children].forEach((li, i) =>
-    li.firstChild.setAttribute("aria-current", !!current && runs[i] && runs[i].id === current.id))).catch(() => {});
+  local.list().forEach((run, i) => $("history").children[i] &&
+    $("history").children[i].firstChild.setAttribute("aria-current", !!current && run.id === current.id));
 }
 
 // ---------- 올리기 ----------
@@ -257,29 +249,17 @@ $("drop").addEventListener("drop", e => { if (e.dataTransfer.files[0]) upload(e.
 
 function upload(file) {
   show($("uploadError"), "");
-  if (file.size > info.limit_mb * 1e6) return show($("uploadError"), `파일이 ${info.limit_mb}MB보다 큽니다.`);
-  const query = new URLSearchParams({ name: file.name });
-  for (const key of ["model", "confidence", "seconds", "rate", "basis"]) query.set(key, $(key).value);
-  for (const kind of info.kinds) query.set("count_" + kind.label, $("count_" + kind.label).value);
-  const request = new XMLHttpRequest();  // 올리는 진행률을 보이려고 fetch 대신 쓴다
-  request.open("POST", "/api/runs?" + query);
-  request.responseType = "json";
-  $("sending").hidden = false;
-  request.upload.onprogress = e => { $("sendingBar").value = e.loaded / e.total;
-    $("sendingText").textContent = `${file.name} 올리는 중 ${Math.round(100 * e.loaded / e.total)}%`; };
-  request.onloadend = () => {
-    $("sending").hidden = true;
-    if (request.status === 201) { loadHistory(); open(request.response.id); }
-    else show($("uploadError"), (request.response && request.response.error) || "올리지 못했습니다. 서버가 켜져 있는지 확인하세요.");
-  };
-  request.send(file);
+  const chosen = {};
+  for (const key of ["model", "confidence", "seconds", "rate", "basis"]) chosen[key] = $(key).value;
+  for (const kind of info.kinds) chosen["count_" + kind.label] = $("count_" + kind.label).value;
+  try { const made = local.create(file, chosen); loadHistory(); open(made.id); }
+  catch (error) { show($("uploadError"), error.message); }
 }
 
 // ---------- 보기 ----------
 function open(id) {
   if (current) { current.closed = true; current.playing = false; }
   current = { id, series: [], following: true, shown: -1, record: null, meta: null, token: 0, closed: false };
-  history.replaceState(null, "", "#" + id);
   for (const key of ["chartCard", "summaryCard", "feedbackCard", "eventsCard", "scrub", "stop", "follow", "banner"]) $(key).hidden = true;
   show($("runError"), ""); show($("runNote"), "");
   poll(current);
@@ -288,7 +268,7 @@ function open(id) {
 async function poll(run) {
   if (run.closed) return;
   let state;
-  try { state = await api(`/api/runs/${run.id}?since=${run.series.length}`); }
+  try { state = local.state(run.id, run.series.length); }
   catch (error) { show($("runError"), error.message); return; }
   if (run.closed) return;
   run.meta = state;
@@ -307,7 +287,8 @@ function renderHeader(run, active) {
   const video = meta.kind === "video";
   const parts = [];
   if (video && meta.frames) parts.push(meta.expected_frames && active ? `${meta.frames} / 약 ${meta.expected_frames}프레임` : `${meta.frames}프레임`);
-  if (meta.status === "queued") parts.push("앞의 파일을 분석하고 있습니다");
+  if (meta.loading) parts.push(meta.loading);
+  else if (meta.status === "queued") parts.push("앞의 파일을 분석하고 있습니다");
   if (!active && meta.took) parts.push(`${meta.took}초 걸림`);
   $("progressText").textContent = parts.join(" · ");
   $("stop").hidden = !(active && video);
@@ -324,7 +305,7 @@ function renderHeader(run, active) {
   if (meta.stopped) notes.push(meta.stopped);
   show($("runNote"), notes.join(" "));
 }
-$("stop").onclick = () => current && api(`/api/runs/${current.id}/cancel`, { method: "POST", body: "{}" }).catch(() => {});
+$("stop").onclick = () => current && local.cancel(current.id);
 $("follow").onclick = () => { if (current) { current.following = true; $("follow").hidden = true; } };
 $("slider").oninput = () => seek(Number($("slider").value));
 function markSpeed() { for (const b of $("speeds").children) b.setAttribute("aria-pressed", parseFloat(b.textContent) === speed); }
@@ -338,7 +319,7 @@ async function play(run) {
   let i = run.shown >= last || run.shown < 0 ? 0 : run.shown;
   run.playing = true; run.following = false; run.anchor = null; markPlay(run);
   while (run.playing && !run.closed) {
-    try { await display(run, await api(`/api/runs/${run.id}/frames/${i}`)); } catch (error) { break; }
+    try { await display(run, local.frame(run.id, i)); } catch (error) { break; }
     if (!run.playing || i >= last) break;
     if (!run.anchor) run.anchor = { wall: performance.now(), time: run.series[i].time };  // 속도를 바꾸면 여기서 다시 맞춘다
     const now = run.anchor.time + (performance.now() - run.anchor.wall) / 1000 * speed;
@@ -357,28 +338,23 @@ async function seek(number) {
   run.following = false; run.playing = false;
   const active = run.meta.status === "queued" || run.meta.status === "running";
   $("follow").hidden = !active;
-  try { display(run, await api(`/api/runs/${run.id}/frames/${number}`)); } catch (error) { /* 다음 조작에서 다시 시도한다 */ }
+  try { await display(run, local.frame(run.id, number)); } catch (error) { /* 다음 조작에서 다시 시도한다 */ }
 }
-function display(run, record) {
+async function display(run, record) {
   const token = ++run.token;
-  const image = new Image();
-  const loaded = new Promise(done => { image.addEventListener("load", done); image.addEventListener("error", done); });
-  image.onload = () => {
-    if (run.closed || token !== run.token) return;  // 더 새로운 프레임을 이미 요청했다
-    run.shown = record.n; run.record = record;
-    draw(image, record);
-    $("slider").value = record.n;
-    $("clock").textContent = run.meta.kind === "video" ? `${clock(record.time)} · ${record.n + 1}번째` : "";
-    renderKinds(run, record); renderChart(run);
-    if (run.meta.status === "done") markPlay(run);
-  };
-  image.src = `/api/runs/${run.id}/image/${record.n}`;
-  return loaded;
+  const image = await local.picture(run.id, record.n);
+  if (!image || run.closed || token !== run.token) return;  // 더 새로운 프레임을 이미 요청했다
+  run.shown = record.n; run.record = record;
+  draw(image, record);
+  $("slider").value = record.n;
+  $("clock").textContent = run.meta.kind === "video" ? `${clock(record.time)} · ${record.n + 1}번째` : "";
+  renderKinds(run, record); renderChart(run);
+  if (run.meta.status === "done") markPlay(run);
 }
 function draw(image, record) {
   const canvas = $("view"), g = canvas.getContext("2d");
   $("empty").hidden = true; canvas.hidden = false;
-  canvas.width = image.naturalWidth; canvas.height = image.naturalHeight;
+  canvas.width = image.width; canvas.height = image.height;
   g.drawImage(image, 0, 0);
   const w = canvas.width, h = canvas.height, unit = Math.max(w, h) / 900;
   if (record.region) {
@@ -519,7 +495,7 @@ function renderSummary(run) {
     nodes.push(el("p", { style: "margin:10px 0 0" }, el("b", { textContent: single
       ? `정확도: 적은 ${count}종류 중 ${Object.values(accuracy.kinds).filter(a => a.match === 1).length}종류의 수량이 맞았습니다.`
       : `정확도 ${percent(accuracy.all)}: 판정에 쓴 ${accuracy.frames}프레임 중 적은 ${count}종류의 수량이 모두 맞은 프레임의 비율입니다.` }))); }
-  const lines = [`모델 ${meta.model.file} (${meta.model.sha256.slice(0, 8)}) · 탐지 기준 ${meta.options.confidence}`];
+  const lines = [`모델 ${meta.model.file}${meta.model.sha256 ? ` (${meta.model.sha256.slice(0, 8)})` : ""} · 탐지 기준 ${meta.options.confidence}`];
   if (!single) lines.push(`분석한 프레임 ${summary.frames}개 중 판정에 쓴 프레임 ${summary.usable}개 · 판정 시간 ${meta.options.seconds}초`);
   nodes.push(el("p", { className: "note", textContent: lines.join(" / ") }));
   $("summary").replaceChildren(...nodes);
@@ -537,24 +513,30 @@ function finish(run) {
   $("expected").replaceChildren(...(true ? [el("span", { style: "font-size:13px;color:var(--muted)", textContent: "실제 수량(적으면 정확도 계산):" }),
     ...info.kinds.map(k => el("label", {}, k.name, el("input", { type: "number", min: 0, max: 100, value: saved.expected && k.name in saved.expected ? saved.expected[k.name] : "" })))] : []));
   $("memo").value = saved.memo || "";
-  $("feedbackState").textContent = saved.saved ? `저장됨 (${saved.saved.replace("T", " ")})` : "";
+  $("feedbackState").textContent = saved.saved ? `반영됨 (${saved.saved.replace("T", " ")})` : "";
   $("feedbackCard").hidden = false;
 }
-$("saveFeedback").onclick = async () => {
+$("saveFeedback").onclick = () => {
   const run = current, pressed = [...$("verdicts").children].find(b => b.getAttribute("aria-pressed") === "true");
   const expected = {};
   for (const label of $("expected").querySelectorAll("label")) { const value = label.querySelector("input").value;
     if (value !== "") expected[label.firstChild.textContent] = Number(value); }
   try {
-    const saved = await api(`/api/runs/${run.id}/feedback`, { method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ verdict: pressed ? pressed.textContent : null, expected, memo: $("memo").value }) });
-    $("feedbackState").textContent = `저장됨 (${saved.saved.replace("T", " ")})`;
+    const saved = local.feedback(run.id, { verdict: pressed ? pressed.textContent : null, expected, memo: $("memo").value });
+    $("feedbackState").textContent = `반영됨 (${saved.saved.replace("T", " ")})`;
     run.meta.feedback = saved; renderSummary(run);
     loadHistory();
   } catch (error) { $("feedbackState").textContent = error.message; }
 };
+// 결과를 운영자에게 보낼 수 있게 파일로 내려받는다. 올린 원본은 들어가지 않는다.
+$("download").onclick = () => {
+  if (!current) return;
+  const link = el("a", { href: URL.createObjectURL(local.exported(current.id)), download: `shelf-test-${current.id}.json` });
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+};
 
-start().catch(error => show($("uploadError"), "서버에서 설정을 읽지 못했습니다: " + error.message));
+start().catch(error => show($("uploadError"), "설정을 읽지 못했습니다: " + error.message));
 </script>
 </body>
 </html>

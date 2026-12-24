@@ -22,7 +22,7 @@ import numpy as np
 
 from ..config import Config
 from ..shape import OnnxDetector
-from .analysis import BASES, Analyzer, Options, summarize
+from .analysis import BASES, Analyzer, Options, score, summarize
 
 log = logging.getLogger(__name__)
 
@@ -203,16 +203,19 @@ class Runs:
         """테스터가 본 결과. 나중에 사진을 고를 때 쓴다."""
         if run.meta["status"] != "done":
             raise UploadError("분석이 끝난 뒤에 남길 수 있습니다.")
-        if body.get("verdict") not in VERDICTS:
-            raise UploadError("결과가 맞았는지 골라 주세요.")
+        if body.get("verdict") not in (None, *VERDICTS):
+            raise UploadError("결과가 맞았는지 다시 골라 주세요.")
         names = {k["name"] for k in run.meta["kinds"]}
         expected = {}
         for name, value in (body.get("expected") or {}).items():
             if name in names and isinstance(value, int) and 0 <= value <= 100:
                 expected[name] = value
+        if not expected and not body.get("verdict"):
+            raise UploadError("결과가 맞았는지 고르거나 실제 수량을 적어 주세요.")
+        accuracy = score(run.load_records(), expected)
         with run.lock:
             run.meta["feedback"] = {
-                "verdict": body["verdict"], "expected": expected,
+                "verdict": body.get("verdict"), "expected": expected, "accuracy": accuracy,
                 "memo": str(body.get("memo") or "")[:1000],
                 "saved": datetime.now().isoformat(timespec="seconds"),
             }

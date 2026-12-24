@@ -141,15 +141,16 @@ textarea { width: 100%; font: inherit; border: 1px solid var(--line); border-rad
     </section>
     <section class="card" id="summaryCard" hidden>
       <h2>인식 요약</h2><div id="summary"></div>
-      <p class="note">프레임마다 센 수량이 얼마나 일정했는지입니다. 정답과 비교한 정확도가 아니며, 실제 선반의 정확도(목표 95%)도 아닙니다.</p>
+      <p class="note">"그 수량인 프레임"은 센 수량이 얼마나 일정했는지입니다. 아래에 실제 수량을 적어 저장하면 정답과 비교한 정확도가 함께 나옵니다. 올린 파일 하나에서의 값이며 실제 선반의 정확도(목표 95%)는 아닙니다.</p>
     </section>
     <section class="card" id="feedbackCard" hidden>
       <h2>결과가 맞았나요?</h2>
       <div class="verdicts" id="verdicts"></div>
       <div class="expected" id="expected"></div>
+      <p class="note" id="expectedNote" hidden>영상은 처음부터 끝까지 수량이 같을 때만 적어 주세요. 물품을 넣고 빼는 영상은 정확도가 낮게 나옵니다.</p>
       <textarea id="memo" rows="2" maxlength="1000" placeholder="틀린 부분이나 촬영 조건을 적어 주세요(선택)"></textarea>
       <div style="margin-top:8px; display:flex; gap:10px; align-items:center">
-        <button class="primary" id="saveFeedback">의견 저장</button><span id="feedbackState" style="color:var(--muted)"></span></div>
+        <button class="primary" id="saveFeedback">저장</button><span id="feedbackState" style="color:var(--muted)"></span></div>
     </section>
   </div>
 
@@ -214,7 +215,8 @@ async function loadHistory() {
     const state = STATUS[run.status] || [run.status, ""];
     const detail = [run.kind === "video" ? "영상" : "사진", run.uploaded.replace("T", " ").slice(5, 16), state[0]];
     if (run.kind === "video" && run.status === "done") detail.push(`판정 ${run.events}건`);
-    if (run.feedback) detail.push(run.feedback.verdict);
+    if (run.feedback && run.feedback.verdict) detail.push(run.feedback.verdict);
+    if (run.feedback && run.feedback.accuracy) detail.push(run.kind === "video" ? `정확도 ${Math.round(run.feedback.accuracy.all * 100)}%` : (run.feedback.accuracy.all === 1 ? "수량 맞음" : "수량 틀림"));
     return el("li", {}, el("button", { type: "button", onclick: () => open(run.id) },
       el("span", { className: "name", textContent: run.name }), el("span", { className: "meta", textContent: detail.join(" · ") })));
   }));
@@ -448,24 +450,43 @@ function renderChart(run) {
 addEventListener("resize", () => current && renderChart(current));
 
 // ---------- 끝난 뒤 ----------
+function renderSummary(run) {
+  const meta = run.meta, summary = meta.summary, percent = v => v === null || v === undefined ? "-" : `${Math.round(v * 100)}%`;
+  const accuracy = meta.feedback && meta.feedback.accuracy, single = meta.kind === "image";
+  const heads = ["종류", "가장 자주 나온 수량", "그 수량인 프레임", "범위", "평균 점수"];
+  if (accuracy) heads.push("실제 수량", single ? "정답과 비교" : "정답과 같은 프레임");
+  const table = el("table", {}, el("tr", {}, ...heads.map((t, i) => el("th", { className: i ? "num" : "", textContent: t }))));
+  for (const [name, k] of Object.entries(summary.kinds)) {
+    const row = el("tr", {},
+      el("td", {}, el("span", { className: "swatch", style: `background:${color(name)}` }), name),
+      el("td", { className: "num", textContent: `${k.usual}개` }), el("td", { className: "num", textContent: percent(k.steady) }),
+      el("td", { className: "num", textContent: `${k.least}~${k.most}개` }), el("td", { className: "num", textContent: percent(k.score) }));
+    if (accuracy) { const a = accuracy.kinds[name];
+      const result = !a ? "-" : !single ? percent(a.match) : a.match === 1 ? "맞음" : a.missed ? `${a.missed}개 놓침` : `${a.extra}개 더 셈`;
+      row.append(el("td", { className: "num", textContent: a ? `${a.expected}개` : "-" }), el("td", { className: "num", textContent: result })); }
+    table.append(row);
+  }
+  const nodes = [table];
+  if (accuracy) { const count = Object.keys(accuracy.kinds).length;
+    nodes.push(el("p", { style: "margin:10px 0 0" }, el("b", { textContent: single
+      ? `정확도: 적은 ${count}종류 중 ${Object.values(accuracy.kinds).filter(a => a.match === 1).length}종류의 수량이 맞았습니다.`
+      : `정확도 ${percent(accuracy.all)}: 판정에 쓴 ${accuracy.frames}프레임 중 적은 ${count}종류의 수량이 모두 맞은 프레임의 비율입니다.` }))); }
+  const lines = [`모델 ${meta.model.file} (${meta.model.sha256.slice(0, 8)}) · 탐지 기준 ${meta.options.confidence}`];
+  if (!single) lines.push(`분석한 프레임 ${summary.frames}개 중 판정에 쓴 프레임 ${summary.usable}개 · 판정 시간 ${meta.options.seconds}초`);
+  nodes.push(el("p", { className: "note", textContent: lines.join(" / ") }));
+  $("summary").replaceChildren(...nodes);
+  $("summaryCard").hidden = false;
+}
 function finish(run) {
   const meta = run.meta;
   loadHistory();
   if (meta.status !== "done") return;
-  const summary = meta.summary, percent = v => v === null ? "-" : `${Math.round(v * 100)}%`;
-  const table = el("table", {}, el("tr", {}, ...["종류", "가장 자주 나온 수량", "그 수량인 프레임", "범위", "평균 점수"].map((t, i) => el("th", { className: i ? "num" : "", textContent: t }))));
-  for (const [name, k] of Object.entries(summary.kinds)) table.append(el("tr", {},
-    el("td", {}, el("span", { className: "swatch", style: `background:${color(name)}` }), name),
-    el("td", { className: "num", textContent: `${k.usual}개` }), el("td", { className: "num", textContent: percent(k.steady) }),
-    el("td", { className: "num", textContent: `${k.least}~${k.most}개` }), el("td", { className: "num", textContent: percent(k.score) })));
-  const lines = [`모델 ${meta.model.file} (${meta.model.sha256.slice(0, 8)}) · 탐지 기준 ${meta.options.confidence}`];
-  if (meta.kind === "video") lines.push(`분석한 프레임 ${summary.frames}개 중 판정에 쓴 프레임 ${summary.usable}개 · 판정 시간 ${meta.options.seconds}초`);
-  $("summary").replaceChildren(table, el("p", { className: "note", textContent: lines.join(" / ") }));
-  $("summaryCard").hidden = false;
+  renderSummary(run);
   // 의견
   const saved = meta.feedback || {};
   for (const b of $("verdicts").children) b.setAttribute("aria-pressed", b.textContent === saved.verdict);
-  $("expected").replaceChildren(...(meta.kind === "image" ? [el("span", { style: "font-size:13px;color:var(--muted)", textContent: "실제 수량(선택):" }),
+  $("expectedNote").hidden = meta.kind !== "video";
+  $("expected").replaceChildren(...(true ? [el("span", { style: "font-size:13px;color:var(--muted)", textContent: "실제 수량(적으면 정확도 계산):" }),
     ...info.kinds.map(k => el("label", {}, k.name, el("input", { type: "number", min: 0, max: 100, value: saved.expected && k.name in saved.expected ? saved.expected[k.name] : "" })))] : []));
   $("memo").value = saved.memo || "";
   $("feedbackState").textContent = saved.saved ? `저장됨 (${saved.saved.replace("T", " ")})` : "";
@@ -480,6 +501,7 @@ $("saveFeedback").onclick = async () => {
     const saved = await api(`/api/runs/${run.id}/feedback`, { method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ verdict: pressed ? pressed.textContent : null, expected, memo: $("memo").value }) });
     $("feedbackState").textContent = `저장됨 (${saved.saved.replace("T", " ")})`;
+    run.meta.feedback = saved; renderSummary(run);
     loadHistory();
   } catch (error) { $("feedbackState").textContent = error.message; }
 };

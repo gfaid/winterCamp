@@ -138,3 +138,25 @@ def summarize(records: list[dict], names: list[str]) -> dict:
             "score": round(sum(scores) / len(scores), 3) if scores else None,
         }
     return {"frames": len(records), "usable": len(usable), "kinds": kinds}
+
+
+def score(records: list[dict], expected: dict[str, int]) -> dict | None:
+    """테스터가 적은 실제 수량과 프레임마다 센 수량을 비교한다.
+
+    영상 내내 수량이 같다고 보므로, 물품을 넣고 빼는 영상에서는 낮게 나온다.
+    올린 파일 하나에서의 값이고, 실제 선반의 정확도(N1-01)가 아니다.
+    """
+    usable = [r for r in records if r["usable"]]
+    if not usable or not expected:
+        return None
+    kinds = {}
+    for name, count in expected.items():
+        found = [r["counts"].get(name, 0) for r in usable]
+        kinds[name] = {
+            "expected": count,
+            "match": round(sum(n == count for n in found) / len(found), 3),  # 수량이 같은 프레임의 비율
+            "missed": round(sum(max(count - n, 0) for n in found) / len(found), 2),  # 프레임당 놓친 개수
+            "extra": round(sum(max(n - count, 0) for n in found) / len(found), 2),  # 프레임당 더 센 개수
+        }
+    whole = sum(all(r["counts"].get(n, 0) == c for n, c in expected.items()) for r in usable)
+    return {"frames": len(usable), "all": round(whole / len(usable), 3), "kinds": kinds}

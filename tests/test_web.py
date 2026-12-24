@@ -15,7 +15,7 @@ import pytest
 
 from shared_shelf.config import load_config
 from shared_shelf.shape import Detection
-from shared_shelf.web.analysis import Analyzer, Options, summarize
+from shared_shelf.web.analysis import Analyzer, Options, score, summarize
 from shared_shelf.web.runs import export
 from shared_shelf.web.server import create_server
 from tests.conftest import ROOT
@@ -140,6 +140,18 @@ def test_요약은_수량이_일정한_정도를_센다():
     assert (kind["usual"], kind["steady"], kind["least"], kind["most"]) == (2, 0.75, 1, 2)
 
 
+def test_실제_수량을_주면_프레임_기준_정확도를_계산한다():
+    records = [{"usable": True, "counts": c} for c in (
+        {"키보드": 2, "마우스": 1}, {"키보드": 2}, {"키보드": 1, "마우스": 1}, {"키보드": 3, "마우스": 1})]
+    records.append({"usable": False, "counts": {}})  # 판정에 쓰지 않은 프레임은 세지 않는다
+
+    result = score(records, {"키보드": 2, "마우스": 1})
+    assert (result["frames"], result["all"]) == (4, 0.25)
+    assert result["kinds"]["키보드"] == {"expected": 2, "match": 0.5, "missed": 0.25, "extra": 0.25}
+    assert result["kinds"]["마우스"]["match"] == 0.75
+    assert score(records, {}) is None and score(records[-1:], {"키보드": 1}) is None
+
+
 # ---------- 웹 요청 ----------
 
 @pytest.fixture
@@ -231,6 +243,11 @@ def test_테스터의_의견을_결과와_함께_저장한다(site):
     assert call(f"{base}/api/runs/{run_id}/feedback", body.encode())[0] == 200
     saved = json.loads((uploads / run_id / "run.json").read_text("utf-8"))["feedback"]
     assert (saved["verdict"], saved["expected"], saved["memo"]) == ("일부 틀림", {KEYBOARD: 2}, "어두움")
+    assert saved["accuracy"]["all"] == 0.0
+    assert saved["accuracy"]["kinds"][KEYBOARD] == {"expected": 2, "match": 0.0, "missed": 1.0, "extra": 0.0}
+    only_count = json.dumps({"expected": {KEYBOARD: 1}}).encode()  # 수량만 적어도 저장된다
+    assert call(f"{base}/api/runs/{run_id}/feedback", only_count)[1]["accuracy"]["all"] == 1.0
+    assert call(f"{base}/api/runs/{run_id}/feedback", b"{}")[0] == 400
     assert call(f"{base}/api/runs/{run_id}/feedback", b'{"verdict": "?"}')[0] == 400
 
 

@@ -69,7 +69,7 @@ function options(chosen) {
   if (!settings.models.includes(result.model)) throw new Error(`없는 모델입니다: ${result.model}`);
   if (!(result.confidence >= 0.05 && result.confidence <= 0.95 && result.seconds >= 1 && result.seconds <= 60
       && result.rate >= 0.5 && result.rate <= 15 && BASES.includes(result.basis)
-      && counts.every(c => Number.isInteger(c) && c >= 1 && c <= 100))) throw new Error("고른 값이 허용 범위를 벗어났습니다.");
+      && counts.every(c => Number.isInteger(c) && c >= 0 && c <= 100))) throw new Error("고른 값이 허용 범위를 벗어났습니다.");
   return result;
 }
 

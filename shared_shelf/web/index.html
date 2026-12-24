@@ -125,7 +125,7 @@ textarea { width: 100%; font: inherit; border: 1px solid var(--line); border-rad
         <option value="auto">자동</option><option value="shelf">선반(모서리 마커)</option><option value="frame">화면 전체</option>
       </select></label>
       <div class="counts">품목별 총 수량<div class="row" id="counts"></div></div>
-      <p class="note">영상에서 관리하는 물품의 전체 개수입니다. 영상 내내 보이지 않은 물품은 대여 중으로 봅니다.</p>
+      <p class="note">영상에서 관리하는 물품의 전체 개수입니다. 영상 내내 보이지 않은 물품은 대여 중으로 봅니다. 0으로 두면 그 종류는 판정하지 않습니다.</p>
       <p class="note">인식과 판정은 이 브라우저 안에서 합니다. 올린 파일은 어디로도 보내지 않고, 이 화면을 닫으면 결과와 함께 사라집니다. 처음 분석할 때 모델(약 11MB)을 내려받습니다.</p>
     </section>
     <section class="card"><h2>올린 기록</h2><ul id="history"></ul><p class="note" id="historyEmpty">아직 올린 파일이 없습니다.</p><p class="note">이 화면을 열어 둔 동안만 남습니다.</p></section>
@@ -211,7 +211,7 @@ async function start() {
   for (const name of info.models) $("model").append(el("option", { value: name, textContent: name }));
   for (const key of ["model", "confidence", "seconds", "rate", "basis"]) $(key).value = info.defaults[key];
   $("counts").replaceChildren(...info.kinds.map(k => el("label", {}, k.name,
-    el("input", { type: "number", min: 1, max: 100, step: 1, value: k.count, id: "count_" + k.label }))));
+    el("input", { type: "number", min: 0, max: 100, step: 1, value: k.count, id: "count_" + k.label }))));
   $("speeds").replaceChildren(...SPEEDS.map(value => el("button", { type: "button", textContent: value.toFixed(1) + "배",
     onclick: () => { speed = value; if (current) current.anchor = null; markSpeed(); } })));
   markSpeed();

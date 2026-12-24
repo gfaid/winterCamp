@@ -15,12 +15,16 @@ source에는 images/와 labels/(YOLO 형식 .txt)가 있고 파일 이름은 "�
 """
 
 import argparse
+import io
 import random
 import shutil
 import sys
+import zipfile
 import tomllib
 from collections import Counter, defaultdict
 from pathlib import Path
+
+from PIL import Image
 
 IMAGES = {".jpg", ".jpeg", ".png"}
 
@@ -139,6 +143,35 @@ def prepare(source: Path, output: Path, labels: list[str], extra: Path | None = 
     return parts
 
 
+def zip_parts(folder: Path, limit: int = 6_000_000, side: int = 960) -> list[Path]:
+    """Drive에 올릴 yolo_1of3.zip 꼴의 파일로 나눈다. 사진은 학습 크기로 줄이고 원본은 그대로 둔다."""
+    files = {"data.yaml": (folder / "data.yaml").read_bytes()}
+    for path in sorted(folder.glob("labels/*/*.txt")):
+        files[path.relative_to(folder).as_posix()] = path.read_bytes()
+    for path in sorted(folder.glob("images/*/*")):
+        with Image.open(path) as image:
+            image.thumbnail((side, side))
+            data = io.BytesIO()
+            image.convert("RGB").save(data, "JPEG", quality=92)
+        files[path.relative_to(folder).with_suffix(".jpg").as_posix()] = data.getvalue()
+    parts, size = [{}], 0
+    for name, data in files.items():
+        if parts[-1] and size + len(data) > limit:
+            parts.append({})
+            size = 0
+        parts[-1][name] = data
+        size += len(data)
+    for old in folder.parent.glob(f"{folder.name}_*of*.zip"):
+        old.unlink()
+    paths = []
+    for number, part in enumerate(parts, 1):
+        paths.append(folder.parent / f"{folder.name}_{number}of{len(parts)}.zip")
+        with zipfile.ZipFile(paths[-1], "w", zipfile.ZIP_DEFLATED) as z:
+            for name, data in part.items():
+                z.writestr(name, data)
+    return paths
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="학습 데이터를 회차 단위로 나눈다")
     source = parser.add_mutually_exclusive_group(required=True)
@@ -148,6 +181,7 @@ def main() -> int:
     parser.add_argument("--config", type=Path, default=Path("config.toml"))
     parser.add_argument("--extra", type=Path, help="학습에만 더할 공개 데이터(같은 폴더 구조)")
     parser.add_argument("--seed", type=int, default=0)
+    parser.add_argument("--zip", action="store_true", help="Drive에 올릴 압축 파일도 만든다")
     args = parser.parse_args()
     if args.public and args.extra:
         parser.error("--extra는 --source와 함께 씁니다")
@@ -155,6 +189,7 @@ def main() -> int:
         labels = read_labels(args.config)
         parts = prepare(args.source or args.public, args.output, labels, args.extra, args.seed,
                         public=bool(args.public))
+        zips = zip_parts(args.output) if args.zip else []
     except (OSError, ValueError) as error:
         print(error, file=sys.stderr)
         return 1
@@ -162,6 +197,8 @@ def main() -> int:
         counts = Counter(c for _, label in parts[part] for c in check_label(label, len(labels)))
         print(f"{part}: 사진 {len(parts[part])}장, "
               + ", ".join(f"{name} {counts[i]}" for i, name in enumerate(labels)))
+    for path in zips:
+        print(path)
     if args.public:
         print("공개 사진만으로 나눴습니다. 시험 점수를 실제 선반의 정확도(N1-01)로 쓰지 마세요.")
     return 0

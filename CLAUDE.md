@@ -41,7 +41,7 @@
 ## 저장소와 학습 자료
 
 - 푸시는 개인 저장소 `gfaid/winterCamp`에만 한다. 팀 저장소 `gfaid/winterCamp_team2`에는 올리지 않는다.
-- 코드, 문서, `training/training_images.csv`는 GitHub에, 사진, 라벨, `yolo.zip`, 모델은 Google Drive의 `shared-shelf-dataset` 폴더에 둔다. `dataset/`과 `models/`의 모델은 git에서 제외한다.
+- 코드, 문서, `training/training_images*.csv`는 GitHub에, 사진, 라벨, `yolo_○of○.zip`, 모델은 Google Drive의 `shared-shelf-dataset` 폴더에 둔다. `dataset/`과 `models/`의 모델은 git에서 제외한다.
 - 공개 사진만으로 만든 모델은 **임시 모델**이다. 그 시험 점수를 실제 선반의 정확도(N1-01)로 적지 않는다.
 - CSV의 "확인 못함"은 빈 값이다. 추측해서 채우지 않는다.
 

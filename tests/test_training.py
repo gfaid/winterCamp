@@ -10,7 +10,7 @@ from PIL import Image
 from shared_shelf.config import load_config
 from tests.conftest import ROOT
 from training import build_public as public
-from training.prepare_dataset import prepare, read_labels
+from training.prepare_dataset import prepare, read_labels, zip_parts
 
 LABELS = read_labels(ROOT / "config.default.toml")
 
@@ -254,3 +254,24 @@ def test_나눠_담은_사진과_라벨을_다른_곳에서_이어_쓴다(tmp_pa
     assert len(paths) == 2 and sum(public.unpack(there, p) for p in paths) == 5
     assert there.entries == here.entries
     assert sum(there.image(k).exists() for k in there.entries) == 4
+
+
+def test_Drive에_올릴_조각을_합치면_모든_사진과_라벨이_있다(tmp_path):
+    folder = tmp_path / "yolo"
+    for part, size in (("train", 2000), ("val", 100)):
+        for kind in ("images", "labels"):
+            (folder / kind / part).mkdir(parents=True)
+        Image.effect_noise((size, size), 50).convert("RGB").save(folder / "images" / part / f"{part}.jpg")
+        (folder / "labels" / part / f"{part}.txt").write_text("0 .5 .5 .2 .2\n")
+    (folder / "data.yaml").write_text("names: []\n")
+    (tmp_path / "yolo_1of9.zip").write_text("예전 조각")
+    paths = zip_parts(folder, limit=10_000)
+    assert [p.name for p in paths] == [f"yolo_{i + 1}of{len(paths)}.zip" for i in range(len(paths))]
+    assert len(paths) > 1 and sorted(tmp_path.glob("*.zip")) == sorted(paths)
+    for path in paths:
+        with zipfile.ZipFile(path) as z:
+            z.extractall(tmp_path / "out")
+    names = {p.relative_to(folder) for p in folder.rglob("*") if p.is_file()}
+    assert {p.relative_to(tmp_path / "out") for p in (tmp_path / "out").rglob("*") if p.is_file()} == names
+    with Image.open(tmp_path / "out" / "images" / "train" / "train.jpg") as image:
+        assert image.size == (960, 960)

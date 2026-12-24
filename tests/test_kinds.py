@@ -46,8 +46,24 @@ class Shelf:
                 for r in self.store.inventory()}
 
 
-def test_배포한_설정을_읽을_수_있다():
-    load_config(ROOT / "config.toml")
+def test_배포한_설정은_형태_방식에서만_책받침을_보류한다():
+    shape = load_config(ROOT / "config.toml", method="shape")
+    marker = load_config(ROOT / "config.toml", method="marker")
+    assert [k.label for k in shape.kinds] == ["calculator", "mouse", "keyboard"]
+    assert shape.shape.labels == ("calculator", "mouse", "keyboard")
+    assert [k.name for k in marker.kinds] == ["전자계산기", "책받침", "마우스", "키보드"]
+    assert shape.floor_name(2) == "지정 없음"
+
+
+def test_보류한_종류를_다시_넣어도_다른_종류의_번호는_그대로다(tmp_path):
+    text = (ROOT / "config.toml").read_text("utf-8")
+    before = load_config(ROOT / "config.toml", method="shape")
+    path = tmp_path / "config.toml"
+    path.write_text(text.replace('methods = ["marker"]\n', "", 1)
+                    .replace('"keyboard"]', '"keyboard", "writing_board"]', 1), "utf-8")
+    after = load_config(path, method="shape")
+    assert len(after.kinds) == 4 and after.shape.labels[-1] == "writing_board"
+    assert set(before.kinds) < set(after.kinds)
 
 
 def test_종류를_둘로_줄이고_층을_비워_둘_수_있다(tmp_path):
@@ -115,6 +131,8 @@ def test_형태_방식은_count만_바꾸면_된다(tmp_path):
     (kind("마우스", "mouse", 1, 1, "slots = [5]"), "slots"),
     (kind("마우스", "mouse", 1, 1) + kind("키보드", "keyboard", 1, 1), "함께 지정"),
     (kind("마우스", "mouse", 1, 1, "colour = 3"), "모르는 설정"),
+    (kind("마우스", "mouse", 1, 1, 'methods = ["tag"]'), "methods"),
+    (kind("마우스", "mouse", 1, 1, 'methods = ["marker"]'), "하나 이상"),
 ])
 def test_잘못된_종류는_이유를_알린다(tmp_path, kinds, message):
     with pytest.raises(ConfigError, match=message):

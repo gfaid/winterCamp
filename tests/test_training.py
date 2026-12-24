@@ -1,9 +1,14 @@
+import io
 import json
+import zipfile
+from collections import Counter
 
 import pytest
+from PIL import Image
 
 from shared_shelf.config import load_config
 from tests.conftest import ROOT
+from training import build_public as public
 from training.prepare_dataset import prepare, read_labels
 
 LABELS = read_labels(ROOT / "config.default.toml")
@@ -48,3 +53,121 @@ def test_노트북은_설정과_같은_크기로_내보낸다():
     book = json.loads((ROOT / "training" / "train_shape.ipynb").read_text("utf-8"))
     code = "\n".join("".join(c["source"]) for c in book["cells"] if c["cell_type"] == "code")
     assert f"IMGSZ = {load_config(ROOT / 'config.default.toml').shape.input_size}" in code
+
+
+def test_공개_데이터만으로도_묶음을_쪼개지_않고_나눈다(tmp_path):
+    source = tmp_path / "public"
+    for name in ("images", "labels"):
+        (source / name).mkdir(parents=True)
+    for g in range(40):
+        for i in range(30 if g == 0 else 1 + g % 4):
+            stem = f"{'desk' if g % 2 else 'commons'}-{g}_{i}"
+            (source / "images" / f"{stem}.jpg").write_bytes(b"x")
+            (source / "labels" / f"{stem}.txt").write_text(
+                "" if g % 5 == 4 else f"{g % 3} 0.5 0.5 0.1 0.1\n")
+    parts = prepare(source, tmp_path / "out", ["a", "b", "c"], public=True)
+    groups = {p: {i.stem.rsplit("_", 1)[0] for i, _ in pairs} for p, pairs in parts.items()}
+    total = sum(map(len, parts.values()))
+    assert total == len(list((source / "images").iterdir()))
+    assert len(set.union(*groups.values())) == sum(map(len, groups.values()))  # 겹치는 묶음 없음
+    assert "commons-0" in groups["train"]  # 가장 큰 묶음
+    assert 0.6 < len(parts["train"]) / total < 0.8
+    for pairs in parts.values():  # 세 곳 모두에 모든 품목과 빈 사진이 있다
+        assert {label.read_text()[:1] for _, label in pairs} == {"0", "1", "2", ""}
+
+
+def row(**values):
+    return {"class": "mouse", "scene_type": "single", "page_url": "", "image_url": "", "license": "CC BY 4.0",
+            "author": "", "width": "", "height": "", "notes": "", **values}
+
+
+def desk(number, **values):
+    return row(page_url=f"https://universe.roboflow.com/x/images/{number}",
+               notes=f"보이는 품목: 마우스; Study desk items IMG_{number}", **values)
+
+
+def photo(size=(40, 30)):
+    data = io.BytesIO()
+    Image.new("RGB", size, "white").save(data, "JPEG")
+    return data.getvalue()
+
+
+def test_배포한_목록을_읽고_확인_못함은_빈_값이_된다():
+    rows = public.read_rows(ROOT / "training" / "training_images.csv")
+    entries = public.build_entries(rows)
+    assert len(entries) == 331
+    assert Counter(e["source"] for e in entries.values()) == {"desk": 168, "commons": 124, "lvis": 39}
+    assert not any("확인 못함" in v for r in rows for v in r.values())
+    seen = Counter(k for r in rows for k in public.expected(r))
+    assert seen == {0: 137, 1: 115, 2: 127}
+
+
+def test_번호가_가까운_책상_사진은_한_묶음이다():
+    groups = public.desk_groups(["IMG_1", "IMG_9", "IMG_E12", "IMG_40"])
+    assert groups["IMG_1"] == groups["IMG_9"] == groups["IMG_E12"] != groups["IMG_40"]
+
+
+@pytest.mark.parametrize("names", ["names: ['Book', 'Calculator', 'Keyboard', 'Mouse']",
+                                   "names:\n- Book\n- Calculator\n- Keyboard\n- Mouse\nnc: 4",
+                                   "names:\n  0: Book\n  1: Calculator\n  2: Keyboard\n  3: Mouse"])
+def test_roboflow에서_세_품목만_남기고_못_맞춘_사진은_제외한다(tmp_path, names):
+    path = tmp_path / "desk.zip"
+    with zipfile.ZipFile(path, "w") as z:
+        z.writestr("data.yaml", names)
+        z.writestr("train/images/IMG_1_jpg.rf.aa.jpg", photo())
+        z.writestr("train/labels/IMG_1_jpg.rf.aa.txt",
+                   "0 .5 .5 .2 .2\n3 .5 .5 .2 .4\n1 .1 .1 .3 .1 .3 .5 .1 .5\n")
+        for part in ("aa", "bb"):
+            z.writestr(f"train/images/IMG_2_jpg.rf.{part}.jpg", photo())
+    work = public.Work(tmp_path / "w", [desk(1), desk(2), desk(30)])
+    public.add_roboflow(work, path)
+    first, second, third = work.entries.values()
+    assert first["boxes"] == [[1, 0.4, 0.3, 0.6, 0.7], [0, 0.1, 0.1, 0.3, 0.5]]
+    assert "2장" in second["reason"] and "없음" in third["reason"]
+
+
+def test_노트북_자판은_빼고_따로_놓인_키보드는_남긴다():
+    laptop, inside, outside = [3, 0, 0, .5, .5], [2, .1, .3, .4, .5], [2, .6, .6, .9, .8]
+    assert public.drop_laptop_keys([laptop, inside, outside]) == [outside]
+
+
+def test_검수한_사진만_쓰고_출처와_제외_목록을_남긴다(tmp_path):
+    rows = [desk(1, author="A"), desk(2, author="B"), desk(3), desk(4, **{"class": "background"})]
+    work = public.Work(tmp_path / "w", rows)
+    keys = list(work.entries)
+    for key in keys:
+        work.image(key).write_bytes(photo())
+        work.entries[key].update(status="drafted", boxes=[[1, .1, .1, .3, .3]])
+    pages = public.write_review(work)
+    assert len(pages) == 1 and all(k in pages[0].read_text("utf-8") for k in keys)
+    result = tmp_path / "r.json"
+    result.write_text(json.dumps({keys[0]: {"boxes": [[2, 0, 0, .5, 1]], "exclude": ""},
+                                  keys[1]: {"boxes": [], "exclude": "개인정보: 얼굴"},
+                                  keys[3]: {"boxes": [], "exclude": ""}}), "utf-8")
+    public.apply_review(work, result)
+    work.save()
+    work = public.Work(tmp_path / "w", rows)  # 다시 열어도 검수 결과가 남는다
+    assert set(public.finish(work)) == {keys[0], keys[3]}
+    labels = tmp_path / "w" / "labels"
+    assert (labels / f"{keys[0]}.txt").read_text() == "2 0.250000 0.500000 0.500000 1.000000\n"
+    assert (labels / f"{keys[3]}.txt").read_text() == ""
+    excluded = (tmp_path / "w" / "excluded.csv").read_text("utf-8-sig")
+    assert "개인정보: 얼굴" in excluded and "검수하지 않음" in excluded
+    assert keys[0] in (tmp_path / "w" / "ATTRIBUTION.md").read_text("utf-8")
+
+
+def test_받지_못한_사진은_이유와_함께_제외한다(tmp_path, monkeypatch):
+    def fail(url):
+        raise OSError("404")
+    monkeypatch.setattr(public, "download", fail)
+    work = public.Work(tmp_path, [row(page_url="https://commons.wikimedia.org/wiki/File:A.jpg")])
+    public.fetch(work, pause=0)
+    assert next(iter(work.entries.values()))["reason"].startswith("다운로드 실패")
+
+
+def test_tif는_jpg로_바꾸고_크게_찍힌_사진은_줄인다(tmp_path):
+    data = io.BytesIO()
+    Image.new("L", (4000, 2000)).save(data, "TIFF")
+    public.store_image(data.getvalue(), tmp_path / "a.jpg", rotate=True)
+    with Image.open(tmp_path / "a.jpg") as image:
+        assert (image.format, image.size) == ("JPEG", (1600, 800))

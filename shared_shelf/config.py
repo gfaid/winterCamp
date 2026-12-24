@@ -142,7 +142,7 @@ def _build(path: Path, raw: dict, profile: str | None, method: str | None) -> Co
         markers=Markers(**raw["markers"]),
         shape=Shape(**{**shape, "model": path.parent / shape["model"],
                        "labels": tuple(shape["labels"])}),
-        kinds=tuple(_kind(k, method, shape["labels"]) for k in raw["kinds"]),
+        kinds=tuple(_kind(k, method, shape["labels"]) for k in raw["kinds"] if method in _methods(k)),
         camera=Camera(**raw["camera"]),
         database=path.parent / raw["storage"][f"{method}_database"],
         log=path.parent / raw["storage"]["log"],
@@ -153,8 +153,17 @@ def _build(path: Path, raw: dict, profile: str | None, method: str | None) -> Co
     )
 
 
+def _methods(raw: dict) -> list[str]:
+    """이 종류를 관리하는 인식 방식. 적지 않으면 모든 방식이다."""
+    methods = raw.get("methods", list(METHODS))
+    if not isinstance(methods, list) or not methods or not set(methods) <= set(METHODS):
+        raise ConfigError(f"{raw['name']}의 methods는 {list(METHODS)} 중에서 골라야 합니다")
+    return methods
+
+
 def _kind(raw: dict, method: str, labels: list[str]) -> Kind:
     raw = {"label": raw["name"], **raw}
+    raw.pop("methods", None)
     ids = list(raw.pop("marker_ids", []))
     count = raw.pop("count", len(ids))
     if not isinstance(count, int) or not 1 <= count <= 100:

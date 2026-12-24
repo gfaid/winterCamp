@@ -9,7 +9,8 @@ method = "shape"
 [shape]
 model = "models/shelf.onnx"   # training/train_shape.ipynb로 만든다
 # 모델이 학습한 순서 그대로의 클래스 이름. 새 종류는 맨 뒤에 더한다
-labels = ["calculator", "writing_board", "mouse", "keyboard"]
+# 책받침(writing_board)은 사진을 다시 모아 학습할 때까지 보류했다
+labels = ["calculator", "mouse", "keyboard"]
 input_size = 960      # 모델을 내보낼 때의 imgsz
 confidence = 0.5      # 이보다 낮은 탐지는 버린다
 overlap = 0.5         # 이보다 많이 겹치는 탐지는 하나로 본다(IoU)
@@ -52,6 +53,7 @@ corner_size_mm = 40
 #   floor  지정 층
 #   slots  지정 칸(예: [1, 2]). 한 층에 여러 종류를 둘 때만 쓴다. 없으면 그 층 전체
 #   count  보유 수량. 지정 칸 수보다 많아도 된다
+#   methods  이 종류를 관리하는 인식 방식(예: ["marker"]). 없으면 두 방식 모두
 #   marker_ids, marker_size_mm  마커 방식에서만 필요하다. marker_ids는 count와 개수가 같아야 한다
 [[kinds]]
 name = "전자계산기"
@@ -64,6 +66,8 @@ marker_size_mm = 40
 [[kinds]]
 name = "책받침"
 label = "writing_board"
+# 형태 방식에서는 보류. 학습한 뒤 이 줄을 지우고 [shape] labels 맨 뒤에 "writing_board"를 넣는다
+methods = ["marker"]
 floor = 2
 count = 4
 marker_ids = [4, 5, 6, 7]

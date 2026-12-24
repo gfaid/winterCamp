@@ -173,7 +173,7 @@ def _set_up_logging(config: Config) -> None:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="python -m shared_shelf", description="공유 자원 관리 1차")
-    parser.add_argument("--config", default="config.toml", help="설정 파일")
+    parser.add_argument("--config", help="설정 파일. 없으면 config.toml, simulate는 config.default.toml")
     commands = parser.add_subparsers(dest="command", required=True)
     method = argparse.ArgumentParser(add_help=False)
     method.add_argument("--method", choices=METHODS,
@@ -200,7 +200,9 @@ def main(argv: list[str] | None = None) -> int:
     command.add_argument("--video", type=Path, help="저장할 영상 파일(.mp4)")
     args = parser.parse_args(argv)
     try:
-        config = load_config(args.config, getattr(args, "profile", None),
+        # 가상 카메라의 물품 그림은 기본 설정의 4종에 맞춰져 있다.
+        default = "config.default.toml" if args.command == "simulate" else "config.toml"
+        config = load_config(args.config or default, getattr(args, "profile", None),
                              getattr(args, "method", None))
     except (ConfigError, OSError) as error:
         print(f"설정 오류: {error}", file=sys.stderr)

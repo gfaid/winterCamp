@@ -6,4 +6,7 @@ videos/
 runs/
 # 학습용 사진과 실제 기록은 저장소에 올리지 않는다
 dataset/
+# 학습한 모델은 Drive에 둔다
+models/*
+!models/.gitkeep
 data/shelf*.db*

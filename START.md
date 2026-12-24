@@ -1,4 +1,6 @@
-# 시작하는 방법
+# 시작하는 방법 (1차 개발을 처음 시작할 때의 기록)
+
+1차 개발은 구현이 끝났다. 시험하려면 아래의 “테스트하는 방법”으로 간다.
 
 1. 이 폴더에서 Claude Code를 실행한다. (터미널에서 폴더로 이동한 뒤 `claude`)
 2. 아래 내용을 그대로 붙여넣는다.
@@ -21,7 +23,7 @@ CLAUDE.md와 docs/기획서_1차.md를 읽고 1차 개발을 진행해줘.
 
 # 테스트하는 방법 (1차 개발 완료 시점, 2026-12-23)
 
-> 2026-12-24부터 기본 인식 방식은 형태 인식이다. 모델 학습과 물품 종류·개수 조정은 `docs/형태인식_안내.md`를 본다.
+> 2026-12-24부터 기본 인식 방식은 형태 인식이고 계산기, 마우스, 키보드 3종을 센다. 책받침은 사진을 다시 모을 때까지 형태 방식에서만 보류했다. 모델 학습과 물품 종류·개수 조정은 `docs/형태인식_안내.md`를 본다.
 > 형태 인식 모델이 아직 없으므로 6장의 실물 시험은 `--method marker`를 붙여 마커 방식으로 한다.
 
 위의 "시작하는 방법"은 1차 개발을 처음 시작할 때 쓴 내용이고, 그 5단계는 모두 구현되어 있다.
@@ -52,7 +54,7 @@ py -m venv .venv
 .venv\Scripts\python -m pytest
 ```
 
-`163 passed`가 나오면 정상이다. 5초와 15초 설정을 모두 시험하지만, 가상의 시각을 쓰므로 실제로 기다리지 않는다.
+`176 passed`가 나오면 정상이다. 5초와 15초 설정을 모두 시험하지만, 가상의 시각을 쓰므로 실제로 기다리지 않는다.
 
 단계별로 나눠서 볼 수도 있다.
 
@@ -66,7 +68,7 @@ py -m venv .venv
 | 가상 카메라 | `.venv\Scripts\python -m pytest tests/test_simulator.py` |
 | 형태 인식과 종류별 수량 | `.venv\Scripts\python -m pytest tests/test_shape.py` |
 | 물품 종류 수와 개수 조정 | `.venv\Scripts\python -m pytest tests/test_kinds.py` |
-| 학습 데이터 나누기 | `.venv\Scripts\python -m pytest tests/test_training.py` |
+| 공개 사진 정리와 학습 데이터 나누기 | `.venv\Scripts\python -m pytest tests/test_training.py` |
 
 ## 3. 시연 영상 만들기 (자동)
 
@@ -76,6 +78,7 @@ py -m venv .venv
 
 시나리오 10개가 차례로 진행되고, 모두 `통과`로 나오면 정상이다. 1분 안팎이 걸린다.
 결과 영상은 `videos\simulator_demo.mp4`(1분 38초)이고, 다시 실행하면 덮어쓴다.
+가상 카메라는 물품 그림이 4종 16개로 정해져 있어 `config.toml` 대신 `config.default.toml`을 쓴다.
 
 ## 4. 가상 카메라를 직접 조작하기
 

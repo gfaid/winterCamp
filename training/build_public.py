@@ -38,6 +38,7 @@ KOREAN = {"계산기": 0, "마우스": 1, "키보드": 2}
 DESK_GAP = 10  # IMG 번호가 이만큼 넘게 떨어지면 다른 묶음으로 본다
 MAX_SIDE = 1600  # 학습 크기(960)보다 넉넉하게 줄인다
 AGENT = "shelf-training-image-fetcher/1.0"
+LIBRARY = f"Python-urllib/{sys.version_info.major}.{sys.version_info.minor}"
 THUMB = 1280  # Wikimedia가 미리 만들어 두는 축소본의 폭
 LVIS_NAMES = {"calculator": 0, "mouse_(computer_equipment)": 1, "computer_keyboard": 2,
               "laptop_computer": 3}
@@ -176,7 +177,7 @@ def download(url: str, tries: int = 4, contact: str = "") -> bytes:
     for attempt in range(tries):
         try:
             request = urllib.request.Request(url, headers={
-                "User-Agent": f"{AGENT} ({contact})" if contact else AGENT})
+                "User-Agent": f"{AGENT} ({contact}) {LIBRARY}" if contact else AGENT})
             with urllib.request.urlopen(request, timeout=120) as response:
                 return response.read()
         except urllib.error.HTTPError as error:

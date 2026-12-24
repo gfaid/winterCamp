@@ -198,7 +198,7 @@ def test_로봇_정책으로_거절되면_기다리지_않고_바로_알린다(m
     monkeypatch.setattr(public.time, "sleep", lambda s: pytest.fail("기다리면 안 된다"))
     with pytest.raises(public.Busy, match="연락처"):
         public.download("https://example.org/a.jpg", contact="https://example.org/me")
-    assert seen == [f"{public.AGENT} (https://example.org/me)"]
+    assert seen == [f"{public.AGENT} (https://example.org/me) {public.LIBRARY}"]
 
 
 def test_Commons는_연락처가_있어야_받는다(tmp_path):
